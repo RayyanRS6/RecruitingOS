@@ -130,7 +130,7 @@ function TransparencyBlock(props: { company: { name: string }; notices: Notice[]
 function ResumeField(props: { kept: { filename: string } | null; resumeLost: boolean; invalid: boolean }) {
   return (
     <>
-      <label for="resume">Resume (PDF, Word, or text; up to 8 MB, or up to 4 MB without JavaScript)</label>
+      <label for="resume">Resume (PDF, Word, or text; up to 8 MB)</label>
       <input id="resume" type="file" name="resume" required={!props.kept || undefined} aria-invalid={props.invalid ? "true" : undefined} accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" />
       <small id="upload-note" aria-live="polite">{props.kept ? `Your resume ${props.kept.filename} is still attached. Choose a file only if you want to replace it.` : props.resumeLost ? "Your resume is not attached any more. Please choose the file again." : ""}</small>
     </>

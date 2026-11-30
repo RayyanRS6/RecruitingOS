@@ -54,15 +54,17 @@ export const READING_FAIRNESS_RULE = `- Employment gaps, career changes, non-tra
 /**
  * How the CV reading (triage.assess) judges a must-have, with written definitions so the same evidence gives the same
  * finding for every candidate. A credential is "no" only when the candidate says plainly they do not hold it; a lapsed,
- * expired, pending or unclear one is "unknown" (held to in code after the model answers too: `applyEvidenceRules` in
- * packages/agents). How it judges a skill is beside its prompt (`RESUME_COMPETENCY_LEVELS` in prompts/triage.ts).
+ * expired, pending or unclear one is "unknown". Code turns a "no" without a verified quote into "unknown", and the
+ * application form's yes/no answer settles a must-have it asks about whatever the reading says (`settleByForm` in
+ * packages/agents); no code reads what kind of must-have it is. How it judges a skill is beside its prompt
+ * (`RESUME_COMPETENCY_LEVELS` in prompts/triage.ts).
  */
 export const FINDING_RULES_MUST_HAVES = `How to decide each finding, the same way for every candidate, so that reading the same evidence again gives the same findings:
 - Must-haves (requirementFindings), with evidence and a verbatim quote when yes, partially or no:
   - "yes": the evidence shows the must-have, in the same words or equivalent ones. A recognised procedure, tool, licence or title that is the requirement counts in full: "scaling and root planing" is periodontal therapy, "RDH license CA active" is a current California RDH licence. A shorter or plainer wording of the same thing is "yes", never "partially".
   - "partially": only when the must-have names several distinct things and the evidence shows some of them and says nothing of the others. Say in the evidence which part is not shown.
-  - "no": a quote in the candidate's own words shows the must-have is not met. For a licence, certificate, permit or registration, "no" only when their words say plainly that they do not hold it ("I am not licensed", "no RDH license").
-  - "unknown": the evidence does not mention it, or a licence, certificate, permit or registration is expired, lapsed, not renewed, pending, applied for, still in training, or unclear: quote it, and add the question to unknowns. Code turns a "no" without a verified quote into "unknown", and holds a credential to these rules whatever the answer.
+  - "no": a quote in the candidate's own words shows the must-have is not met. For a licence, certificate, card, permit or registration, "no" only when their words say plainly that they do not hold it ("I am not licensed", "no RDH license").
+  - "unknown": the evidence does not mention it, or a licence, certificate, card, permit or registration is expired, lapsed, not renewed, pending, applied for, still in training, or unclear: quote it. Code turns a "no" without a verified quote into "unknown".
   - A quote is a few words or more of their text: a lone "yes", "no" or one word is not evidence.`;
 
 /** The candidate is "the candidate" in a reading's own words (the CV reading and the AI interview's scorecard), never named. */

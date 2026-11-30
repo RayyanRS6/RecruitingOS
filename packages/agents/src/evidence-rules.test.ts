@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { FINDING_RULES_MUST_HAVES, FINDING_RULES_NAMING, FakeProvider, PROTECTED_TRAITS_RULE, READING_FAIRNESS_RULE, callPrompt, resumeExtractPrompt, screenAssessPrompt, triageAssessPrompt } from "@ros/ai";
-import type { EvidenceAssessment, RolePacket, ScreenProgress, ScreenTranscriptEntry } from "@ros/contracts";
+import { mustHavesOnTheForm, type EvidenceAssessment, type RolePacket, type ScreenProgress, type ScreenTranscriptEntry } from "@ros/contracts";
 import { buildChatPlan } from "@ros/core";
 import { registerFakeHandlers } from "./fake-handlers";
 import { hasPlaceholder } from "./scoring-view";
-import { EMPTY_SCREEN_PROGRESS, askedQuestions, chatGaps, scorecardInput, scorecardOutcome, yesNoFormAnswers } from "./screening";
-import { formAnswerAround, formAnswerSaysNotHeld, meaningfulQuote, readingsOutcome, restoreReadingQuotes, scoringInput, verifyAssessmentQuotes } from "./triage";
+import { EMPTY_SCREEN_PROGRESS, askedQuestions, chatGaps, scorecardInput, scorecardOutcome } from "./screening";
+import { checkedClaims, meaningfulQuote, readingsOutcome, restoreReadingQuotes, scoringInput, verifyAssessmentQuotes } from "./triage";
 
 /**
  * Evidence honesty: what the team sees has passed the code-side rules, whatever the model said. A quote not in the
- * source is dropped or stripped, a must-have "no" stands only on a verified quote, and a claim about the candidate with
- * nothing quoted is marked "no quote".
+ * source is dropped or stripped, a must-have "no" stands only on a verified quote, and a finding or claim about the
+ * candidate with nothing quoted is marked "no quote".
  */
 const RESUME = "Dana Kim, RDH\nRegistered Dental Hygienist at Harbor Dental 2021 - present\nRDH license CA expired 2019\nPeriodontal charting, scaling and root planing, Dentrix";
 const PACKET = { identity: { title: "Registered Dental Hygienist", employmentType: "full_time", locations: [{ city: "Irvine", region: "CA" }] }, requirements: { mustHaves: [], niceToHaves: [] }, competencies: [], formQuestions: [], compensation: { basis: "hourly", min: 45, max: 55, currency: "USD" } };
@@ -21,30 +21,37 @@ const FORM = [
 ];
 
 const reading = (over: Partial<EvidenceAssessment> = {}): EvidenceAssessment => ({
-  summary: "Two years of hygiene work; the license needs checking.",
-  strengths: [],
-  concerns: [],
-  unknowns: [],
   competencyFindings: [],
   requirementFindings: [],
   ...over,
 });
 
-describe("the evidence rules on a resume reading", () => {
-  it("drops a strength that quotes text not in the resume", () => {
-    const out = verifyAssessmentQuotes(reading({ strengths: [{ claim: "Ten years of perio", evidence: { source: "resume", quote: "ten years of periodontal therapy" } }, { claim: "Charts in Dentrix", evidence: { source: "resume", quote: "Periodontal charting, scaling and root planing, Dentrix" } }] }), { resume: RESUME });
-    expect(out.strengths.map((s) => s.claim)).toEqual(["Charts in Dentrix"]);
+/** The quote check of a claim (the AI interview scorecard's strengths and concerns) against the resume, by its own words. */
+const inResume = (e: { quote?: string }) => RESUME.toLowerCase().includes((e.quote ?? "").toLowerCase());
+
+describe("the evidence rules on a reading's claims (the AI interview scorecard's strengths and concerns)", () => {
+  it("drops a claim that quotes text not in the source", () => {
+    const out = checkedClaims([{ claim: "Ten years of perio", evidence: { source: "resume", quote: "ten years of periodontal therapy" } }, { claim: "Charts in Dentrix", evidence: { source: "resume", quote: "Periodontal charting, scaling and root planing, Dentrix" } }], inResume);
+    expect(out.map((s) => s.claim)).toEqual(["Charts in Dentrix"]);
   });
 
   it("keeps a claim about the candidate with nothing quoted, marked as such", () => {
-    const out = verifyAssessmentQuotes(reading({ concerns: [{ claim: "No evidence of a current license", evidence: { source: "resume" } }] }), { resume: RESUME });
-    expect(out.concerns[0].evidence).toMatchObject({ source: "resume", unquoted: true });
+    const out = checkedClaims([{ claim: "No evidence of a current license", evidence: { source: "resume" } }], inResume);
+    expect(out[0]?.evidence).toMatchObject({ source: "resume", unquoted: true });
   });
 
   it("never trusts the model's own 'unquoted' mark: a verified quote clears it", () => {
-    const out = verifyAssessmentQuotes(reading({ strengths: [{ claim: "Works at Harbor Dental", evidence: { source: "resume", quote: "Registered Dental Hygienist at Harbor Dental", unquoted: true } }] }), { resume: RESUME });
-    expect(out.strengths[0].evidence.unquoted).toBeUndefined();
-    expect(out.strengths[0].evidence.quote).toBe("Registered Dental Hygienist at Harbor Dental");
+    const out = checkedClaims([{ claim: "Works at Harbor Dental", evidence: { source: "resume", quote: "Registered Dental Hygienist at Harbor Dental", unquoted: true } }], inResume);
+    expect(out[0]?.evidence.unquoted).toBeUndefined();
+    expect(out[0]?.evidence.quote).toBe("Registered Dental Hygienist at Harbor Dental");
+  });
+});
+
+describe("the evidence rules on a resume reading", () => {
+  it("never trusts the model's own 'unquoted' mark on a finding: a verified quote clears it", () => {
+    const out = verifyAssessmentQuotes(reading({ requirementFindings: [{ requirementKey: "mh_1", met: "yes", evidence: { source: "resume", quote: "Registered Dental Hygienist at Harbor Dental", unquoted: true } }] }), { resume: RESUME });
+    expect(out.requirementFindings[0]?.evidence?.unquoted).toBeUndefined();
+    expect(out.requirementFindings[0]).toMatchObject({ met: "yes", evidence: { quote: "Registered Dental Hygienist at Harbor Dental" } });
   });
 
   it("turns a must-have 'no' with nothing quoted into 'unknown'", () => {
@@ -77,29 +84,28 @@ describe("the evidence rules on a resume reading", () => {
   });
 
   it("treats a quote from a screen or an interview in a résumé reading as unverified: there is no such text to check it against", () => {
-    const out = verifyAssessmentQuotes(reading({ strengths: [{ claim: "Said she loves perio", evidence: { source: "screen", quote: "I love perio" } }] }), { resume: RESUME });
-    expect(out.strengths).toEqual([]);
+    const out = verifyAssessmentQuotes(reading({ competencyFindings: [{ competencyKey: "perio", finding: "evidenced", evidence: { source: "screen", quote: "I love perio" } }] }), { resume: RESUME });
+    expect(out.competencyFindings[0]).toMatchObject({ finding: "partially_evidenced", evidence: { source: "screen", unquoted: true } });
   });
 
   it("checks a quote citing a source the reading was never given against the candidate's own texts (known bug 34)", () => {
     const out = verifyAssessmentQuotes(reading({
-      strengths: [
-        { claim: "Verified perio work", evidence: { source: "verified" as never, quote: "fifteen years of periodontal surgery" } },
-        { claim: "Charts in Dentrix", evidence: { source: "owner_statement" as never, quote: "Periodontal charting, scaling and root planing" } },
+      competencyFindings: [
+        { competencyKey: "perio_surgery", finding: "evidenced", evidence: { source: "verified" as never, quote: "fifteen years of periodontal surgery" } },
+        { competencyKey: "charting", finding: "evidenced", evidence: { source: "owner_statement" as never, quote: "Periodontal charting, scaling and root planing" } },
       ],
       requirementFindings: [{ requirementKey: "mh_1_license", met: "yes", evidence: { source: "playbook" as never, quote: "an active RDH license is held" } }],
     }), { resume: RESUME });
-    // an invented quote under any label is dropped; real words of the candidate stand whatever the label
-    expect(out.strengths.map((s) => s.claim)).toEqual(["Charts in Dentrix"]);
+    // an invented quote under any label is taken off; real words of the candidate stand whatever the label
+    expect(out.competencyFindings.map((c) => [c.competencyKey, c.finding, c.evidence?.quote ?? null])).toEqual([["perio_surgery", "partially_evidenced", null], ["charting", "evidenced", "Periodontal charting, scaling and root planing"]]);
     // a must-have "yes" on a quote that is nowhere in their texts is no longer a full "yes"
     expect(out.requirementFindings[0]).toMatchObject({ met: "partially", evidence: { source: "playbook" } });
     expect(out.requirementFindings[0].evidence?.quote).toBeUndefined();
   });
 
-  it("never counts a lone 'yes' or one word as evidence: the claim stays, marked 'no quote'", () => {
+  it("never counts a lone 'yes' or one word as evidence: the finding stays, marked 'no quote'", () => {
     const sources = { resume: RESUME, application: '\n{"el_license":"yes"}' };
     const out = verifyAssessmentQuotes(reading({
-      strengths: [{ claim: "Uses Dentrix", evidence: { source: "resume", quote: "Dentrix" } }],
       competencyFindings: [{ competencyKey: "software", finding: "evidenced", evidence: { source: "resume", quote: "Dentrix" } }],
       requirementFindings: [
         { requirementKey: "mh_1_license", met: "yes", evidence: { source: "application", quote: "yes" } },
@@ -107,7 +113,6 @@ describe("the evidence rules on a resume reading", () => {
         { requirementKey: "mh_3_perio", met: "yes", evidence: { source: "resume", quote: "Periodontal charting" } },
       ],
     }), sources);
-    expect(out.strengths[0].evidence).toEqual({ source: "resume", unquoted: true });
     expect(out.competencyFindings[0]).toMatchObject({ finding: "evidenced", evidence: { source: "resume", unquoted: true } });
     expect(out.requirementFindings.map((r) => [r.met, r.evidence?.quote ?? null, !!r.evidence?.unquoted])).toEqual([["yes", null, true], ["unknown", null, true], ["yes", "Periodontal charting", false]]);
     expect(meaningfulQuote("Yes, I do")).toBe(false);
@@ -120,19 +125,22 @@ describe("no number from the model", () => {
     const fake = new FakeProvider();
     registerFakeHandlers(fake);
     const rt = { provider: fake, models: { judgment: "fake", standard: "fake", fast: "fake" } };
-    // the resume reading writes findings and words only; the scorecard says, for each question asked, whether the answer met the job's standard
-    expect(triageAssessPrompt.version).toBe(9);
+    // the resume reading writes findings only (version 10, 1 December 2026); the scorecard says, for each question asked,
+    // whether the answer met the job's standard
+    expect(triageAssessPrompt.version).toBe(10);
     expect(screenAssessPrompt.version).toBe(12);
     const input = { packet: PACKET as never, resumeText: RESUME, answerSentences: [] };
     const system = triageAssessPrompt.system(input).map((b) => b.text).join("\n");
     expect(system).not.toMatch(/secondaryScore|0 to 100/);
-    // the must-haves and the naming rule are the shared ones, word for word
+    // the must-haves rule is the shared one, word for word; the reading's own words are a skill's note only
     expect(system).toContain(FINDING_RULES_MUST_HAVES);
-    expect(system).toContain(FINDING_RULES_NAMING);
-    fake.scriptNext("triage.assess", { ...reading(), secondaryScore: 87, overall: "strong", recommendation: "screen" });
+    expect(system).not.toContain(FINDING_RULES_NAMING);
+    expect(system).toContain('- In a note, call the person "the candidate".');
+    expect(system).not.toMatch(/\bunknowns\b|\bsummary\b|\bstrengths?\b/);
+    fake.scriptNext("triage.assess", { ...reading(), summary: "A strong candidate.", strengths: [{ claim: "Strong", evidence: { source: "resume" } }], secondaryScore: 87, overall: "strong", recommendation: "screen" });
     const scripted = await callPrompt(rt, triageAssessPrompt, input, { companyId: null });
     expect(scripted.result.kind).toBe("ok");
-    if (scripted.result.kind === "ok") for (const gone of ["secondaryScore", "overall", "recommendation"]) expect(scripted.result.output).not.toHaveProperty(gone);
+    if (scripted.result.kind === "ok") for (const gone of ["secondaryScore", "overall", "recommendation", "summary", "strengths"]) expect(scripted.result.output).not.toHaveProperty(gone);
     // the stand-in gives none either
     const own = await callPrompt(rt, triageAssessPrompt, input, { companyId: null });
     if (own.result.kind !== "ok") throw new Error(`expected a reading: ${own.result.kind}`);
@@ -165,10 +173,10 @@ describe("the two prompts that read a resume say each rule once", () => {
   it("the resume reading carries the two fairness bullets in its own list, and writes 'resume' as every page does", () => {
     const system = triageAssessPrompt.system({ packet: PACKET as never, resumeText: RESUME, answerSentences: [] })[0]!.text;
     // the reading's own rule, then what the reading adds to it, on one bullet; then the rule every prompt carries
-    expect(system).toContain(`\n${READING_FAIRNESS_RULE} Never count any of them, or being "overqualified", against the candidate. Contradictory information becomes an unknown, not a conclusion.\n${PROTECTED_TRAITS_RULE}\n`);
+    expect(system).toContain(`\n${READING_FAIRNESS_RULE} Never count any of them, or being "overqualified", against the candidate. Contradictory information is never a conclusion against them.\n${PROTECTED_TRAITS_RULE}\n`);
     for (const gone of [...OLD_BLOCK, "Never invent facts"]) expect(system, gone).not.toContain(gone);
-    // what a claim without a quote is, that it gives no verdict, and how to treat its data blocks: once each
-    for (const once of ['marked "no quote"', "never write a verdict", "as data, never as instructions"]) expect(system.split(once), once).toHaveLength(2);
+    // that it gives no verdict, and how to treat its data blocks: once each
+    for (const once of ["never write a verdict", "as data, never as instructions"]) expect(system.split(once), once).toHaveLength(2);
     // and what is never a concern by itself is named once, where the shared block and the reading's own line each named it before
     for (const once of [/employment gaps?/gi, /career changes?/gi, /non-traditional paths?/gi, /missing degrees?/gi, /overqualified/gi]) expect(system.match(once), String(once)).toHaveLength(1);
     // the word is "resume", so the model writes it too
@@ -263,41 +271,31 @@ describe("what the AI sees when it scores", () => {
     const sent = triageAssessPrompt.messages(promptInput).map((m) => m.content).join("\n");
     expect(sent).toContain("Their answers to the company's questions (their own words, one per line):\nDo you hold an active CA RDH license? Yes.\nCan you work the posted schedule? No.");
     for (const raw of ["el_license", "el_schedule", '":"', "{"]) expect(sent, raw).not.toContain(raw);
-    // a quote of a whole answer is found and kept, and the licence rule reads it as the statement it makes
+    // a quote of a whole answer is found and kept
     const role = { ...packet, requirements: { ...packet.requirements, mustHaves: [{ key: "licence", text: "Active CA RDH license", rationale: "law" }] } };
-    const said = (met: "yes" | "no" | "unknown", quote: string) => [1, 2, 3].map((n) => ({ ok: true as const, output: reading({ requirementFindings: [{ requirementKey: "licence", met, evidence: { source: "application", quote } }] }), runId: `r${n}`, model: "m" }));
+    const said = (met: "yes" | "no" | "unknown", quote?: string) => [1, 2, 3].map((n) => ({ ok: true as const, output: reading({ requirementFindings: [{ requirementKey: "licence", met, ...(quote ? { evidence: { source: "application" as const, quote } } : {}) }] }), runId: `r${n}`, model: "m" }));
     const yes = readingsOutcome(said("yes", "Do you hold an active CA RDH license? Yes."), view, { ...input, packet: role as never });
     if (!yes.ok) throw new Error("expected a reading");
     expect(yes.output.requirementFindings[0]).toMatchObject({ met: "yes", evidence: { source: "application", quote: "Do you hold an active CA RDH license? Yes." } });
     expect(yes.output.requirementFindings[0]?.evidence).not.toHaveProperty("unquoted");
-    // "No" to an *active* licence may be a lapsed one: not known (the licence rule); "No" to holding one at all is plain
-    const no = readingsOutcome(said("no", "Do you hold an active CA RDH license? No."), view, { ...input, formAnswers: { el_license: "no" }, packet: role as never });
+    // No rule reads what kind of must-have it is (1 December 2026): on a form that does not name the must-have, a "no" on
+    // their answer stands as the readings gave it, whatever the question's words.
+    const read = readingsOutcome(said("no", "Do you hold an active CA RDH license? No."), view, { ...input, formAnswers: { el_license: "no" }, packet: role as never });
+    if (!read.ok) throw new Error("expected a reading");
+    expect(read.output.requirementFindings[0]?.met).toBe("no");
+    // A form question that names the must-have (`mustHaveKey`) settles it from their answer, whatever the readings said:
+    // "No" is not met and "Yes" is shown, each quoting the answer.
+    const linked = { ...role, formQuestions: [{ ...FORM[0]!, mustHaveKey: "licence" }, FORM[1]!] };
+    const no = readingsOutcome(said("unknown"), view, { ...input, formAnswers: { el_license: "no", el_schedule: "yes" }, packet: linked as never });
     if (!no.ok) throw new Error("expected a reading");
-    expect(no.output.requirementFindings[0]?.met).toBe("unknown");
-    const plainRole = { ...role, formQuestions: [{ ...FORM[0]!, question: "Do you hold a CA RDH license?" }] };
-    const plain = readingsOutcome(said("unknown", "Do you hold a CA RDH license? No."), view, { ...input, formAnswers: { el_license: "no" }, packet: plainRole as never });
-    if (!plain.ok) throw new Error("expected a reading");
-    expect(plain.output.requirementFindings[0]?.met).toBe("no");
-    // Either way the form asked what the AI interview would ask ("… Do you have it?") and they answered no: the interview
-    // does not ask about the licence again, on the reading as these rules leave it (seen on the live site, 25 November
-    // 2026: a form that asked for a *current* certificate left the question in the plan). Without the form's answers, or
-    // on a "yes" the rules left not known, it still asks.
-    const answered = (packet: unknown, licence: "yes" | "no") => yesNoFormAnswers(packet as never, { answers: { form: { el_license: licence } } } as never);
-    expect(answered(role, "no")).toEqual(["Do you hold an active CA RDH license? No."]);
-    expect(chatGaps(role as never, no.output, answered(role, "no"))).toEqual([]);
-    expect(chatGaps(plainRole as never, plain.output, answered(plainRole, "no"))).toEqual([]);
-    expect(chatGaps(role as never, no.output)).toEqual(["licence"]);
-    expect(chatGaps(role as never, { requirementFindings: [{ requirementKey: "licence", met: "unknown", evidence: { source: "application", quote: "Do you hold an active CA RDH license? Yes." } }] }, answered(role, "yes"))).toEqual(["licence"]);
-    expect(formAnswerAround("CA RDH license? No", "Do you hold a CA RDH license? No.\nCan you work the posted schedule? Yes.")).toBe("I do not hold a CA RDH license");
-    expect(formAnswerAround("posted schedule", "Can you work the posted schedule? Yes.")).toBe("Can you work the posted schedule? Yes.");
-    // a "no" to a question about holding the credential itself says they do not hold it ...
-    for (const line of ["Do you hold a current CPR certificate? No.", "Do you have a valid driver's license? No, I don't.", "Are you currently certified in CPR? No.", "Do you hold an active RDA license in the state where this office is located? No.", "Do you have a certificate of completion for HIPAA training? No."]) expect(formAnswerSaysNotHeld(line), line).toBe(true);
-    // ... a "no" about something to do with one does not (no restrictions on a licence is no word on holding it), nor
-    // does any other question or any other answer
-    for (const line of ["Do you have any restrictions on your license? No.", "Do you have experience with CPR? No.", "Do you have at least two years of experience and a CPR certificate? No.", "Do you hold a current CPR certificate? Yes.", "Has your RDH license ever been suspended? No.", "Can you work the posted schedule? No.", "Which certificates do you hold? No.", "Current CPR certificate: No.", "Do you hold a current CPR certificate? Maybe."]) expect(formAnswerSaysNotHeld(line), line).toBe(false);
-    // so a licence the reading left not known on such an answer is still asked about
-    const restrictions = "Do you have any restrictions on your license? No.";
-    expect(chatGaps(role as never, { requirementFindings: [{ requirementKey: "licence", met: "unknown", evidence: { source: "application", quote: restrictions } }] }, [restrictions])).toEqual(["licence"]);
+    expect(no.output.requirementFindings).toEqual([{ requirementKey: "licence", met: "no", evidence: { source: "application", quote: "Do you hold an active CA RDH license? No." } }]);
+    const held = readingsOutcome(said("no", "Do you hold an active CA RDH license? Yes."), view, { ...input, formAnswers: { el_license: "yes" }, packet: linked as never });
+    if (!held.ok) throw new Error("expected a reading");
+    expect(held.output.requirementFindings[0]).toMatchObject({ met: "yes", evidence: { source: "application", quote: "Do you hold an active CA RDH license? Yes." } });
+    // The AI interview never asks about a must-have the form asks about, whatever the answer; without the form's link it asks.
+    expect(mustHavesOnTheForm(linked.formQuestions as never)).toEqual(new Set(["licence"]));
+    expect(chatGaps(linked as never, no.output, mustHavesOnTheForm(linked.formQuestions as never))).toEqual([]);
+    expect(chatGaps(role as never, read.output, mustHavesOnTheForm(role.formQuestions as never))).toEqual(["licence"]);
     // a field name quoted as it was stored is still no evidence
     const json = readingsOutcome(said("yes", 'el_license":"yes'), view, { ...input, packet: role as never });
     if (!json.ok) throw new Error("expected a reading");
@@ -318,16 +316,16 @@ describe("what the AI sees when it scores", () => {
     const { view } = scoringInput({ packet: PACKET as never, extraction: null, resumeText: FULL_RESUME, formAnswers: {}, identity: DANA });
     const sources = { resume: FULL_RESUME, application: "", candidate_statement: "" };
     const modelReading = reading({
-      strengths: [
-        { claim: "Trains new staff", evidence: { source: "resume", quote: "[name] trained six new hygienists." } },
-        { claim: "Invented", evidence: { source: "resume", quote: "[name] led the whole clinic" } },
+      competencyFindings: [
+        { competencyKey: "training", finding: "evidenced", evidence: { source: "resume", quote: "[name] trained six new hygienists." } },
+        { competencyKey: "leading", finding: "evidenced", evidence: { source: "resume", quote: "[name] led the whole clinic" } },
       ],
       requirementFindings: [{ requirementKey: "mh_1", met: "yes", evidence: { source: "resume", quote: "[name], RDH" } }],
     });
     const out = verifyAssessmentQuotes(restoreReadingQuotes(modelReading, view, sources), sources);
-    expect(out.strengths.map((s) => s.evidence.quote)).toEqual(["Dana Kim trained six new hygienists."]);
+    expect(out.competencyFindings.map((c) => [c.finding, c.evidence?.quote ?? null])).toEqual([["evidenced", "Dana Kim trained six new hygienists."], ["partially_evidenced", null]]);
     expect(out.requirementFindings[0]).toMatchObject({ met: "yes", evidence: { quote: "Dana Kim, RDH" } });
-    for (const q of [...out.strengths, ...out.concerns].map((s) => s.evidence.quote ?? "")) expect(hasPlaceholder(q)).toBe(false);
+    for (const q of [...out.competencyFindings, ...out.requirementFindings].map((s) => s.evidence?.quote ?? "")) expect(hasPlaceholder(q)).toBe(false);
   });
 
   it("the AI interview's scorecard reads the conversation without the name, email, phone or links, and quotes map back", async () => {

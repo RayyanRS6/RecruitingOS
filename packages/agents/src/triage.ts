@@ -1,5 +1,5 @@
 import { inArray } from "drizzle-orm";
-import type { Evidence, EvidenceAssessment, EvidenceSource, ResumeExtraction, RolePacket } from "@ros/contracts";
+import { formAnswerView, type Evidence, type EvidenceAssessment, type EvidenceSource, type Finding, type ResumeExtraction, type RolePacket } from "@ros/contracts";
 import { outOfCredit, resumeExtractPrompt, runPromptDetached, runPromptsDetached, triageAssessPrompt, type AiRuntime, type RunMeta, type RunOutcome, type TriageInput } from "@ros/ai";
 import { errorForLog, formAnswerSentences } from "@ros/core";
 import { aiRuns, withTenant, type Db } from "@ros/db";
@@ -142,16 +142,45 @@ export async function assessApplication(db: Db, ai: AiRuntime, input: AssessInpu
 
 /**
  * The readings as the team sees them, combined into the middle answer of each finding, with the skill floor
- * (`skillFloor`). Quotes are checked against the ORIGINAL words and shown as the candidate wrote them: one the model
- * wrote around a placeholder is mapped back first (`restoreReadingQuotes`); one that cannot be fails the check. The
- * model's own words (summary, claims, unknowns) keep no placeholder either: "[name]" reads "the candidate". Shared with
- * the fairness evals (packages/evals), so they check exactly what the app does after the model has answered.
+ * (`skillFloor`), and then the must-haves the application form settles (`settleByForm`). Quotes are checked against the
+ * ORIGINAL words and shown as the candidate wrote them: one the model wrote around a placeholder is mapped back first
+ * (`restoreReadingQuotes`); one that cannot be fails the check. A note the model wrote keeps no placeholder either:
+ * "[name]" reads "the candidate". Shared with the fairness evals (packages/evals), so they check exactly what the app
+ * does after the model has answered.
  */
 export function readingsOutcome(readings: ReadonlyArray<RunOutcome<Reading>>, view: Pick<ScoringView, "restore">, input: Pick<AssessInput, "resumeText" | "formAnswers" | "packet">): RunOutcome<Reading> {
   const sources = assessmentSources(input);
   const liftable = liftableQuote(sources);
   const checked = readings.map((r) => (r.ok ? { ...r, output: withoutPlaceholders(restoreReadingQuotes(r.output, view, sources)) } : r));
-  return combineOutcomes(checked, sources, credentialMustHaves(input.packet), findingSubjects(input.packet), { skills: (settled, all) => skillFloor(settled, all, liftable) });
+  const out = combineOutcomes(checked, sources, { skills: (settled, all) => skillFloor(settled, all, liftable) });
+  return out.ok ? { ...out, output: settleByForm(out.output, input.packet, input.formAnswers) } : out;
+}
+
+/**
+ * The must-haves the application form settles: a yes/no question that names one (`mustHaveKey`) sets it from the
+ * candidate's own answer, whatever the readings said. "Yes" is shown and "No" is not met, each quoting the answer as
+ * the reading would ("Do you have a current Oregon food handler card? No."). One rule for every must-have, a licence,
+ * a card or anything else, so the same answer always gives the same finding. A question left unanswered, or one that
+ * names no must-have of the job, settles nothing. Pure; exported for the tests and the evals.
+ */
+export function settleByForm<R extends Pick<EvidenceAssessment, "requirementFindings">>(reading: R, packet: Pick<RolePacket, "formQuestions" | "requirements">, formAnswers: Readonly<Record<string, unknown>> | null | undefined): R {
+  // an older or partial job record may have no form at all
+  const questions = packet.formQuestions ?? [];
+  if (!questions.some((q) => q.kind === "yes_no" && q.mustHaveKey)) return reading;
+  const sentences = new Map(formAnswerSentences(questions, formAnswers).map((s) => [s.key, s.sentence]));
+  const mustHaves = new Set((packet.requirements?.mustHaves ?? []).map((m) => m.key));
+  const settled = new Map<string, RequirementFinding>();
+  for (const q of questions) {
+    if (q.kind !== "yes_no" || !q.mustHaveKey || !mustHaves.has(q.mustHaveKey) || settled.has(q.mustHaveKey)) continue;
+    const answer = formAnswerView(q, formAnswers?.[q.key]).answer;
+    const quote = sentences.get(q.key);
+    if ((answer !== "Yes" && answer !== "No") || !quote) continue;
+    settled.set(q.mustHaveKey, { requirementKey: q.mustHaveKey, met: answer === "Yes" ? "yes" : "no", evidence: { source: "application", quote } });
+  }
+  if (!settled.size) return reading;
+  const kept = reading.requirementFindings.map((f) => settled.get(f.requirementKey) ?? f);
+  const added = [...settled.values()].filter((f) => !reading.requirementFindings.some((x) => x.requirementKey === f.requirementKey));
+  return { ...reading, requirementFindings: [...kept, ...added] };
 }
 
 /** How a combined reading is settled after the middle answers are taken (`combineReadings`). */
@@ -255,31 +284,8 @@ export function restoreReadingQuotes<T>(reading: T, view: Pick<ScoringView, "res
 }
 
 /**
- * Whether a must-have's words name a licence, certificate, permit or registration. The one test for it: the licence rule
- * may settle only these (`credentialFinding`, in the CV reading and in the AI interview's scorecard), and the AI
- * interview asks about one of these once, as yes or no with the two buttons, and takes the answer (`gapQuestion`,
- * `chatTapFormat` and `ladderApplies` in screening.ts).
- */
-export function namesCredential(text: string): boolean {
-  return /licen[cs]|certif|permit|registration|registered|credential/i.test(text);
-}
-
-/** The must-haves the licence rule holds to (`namesCredential`), by key. */
-export function credentialMustHaves(packet: Pick<RolePacket, "requirements">): ReadonlySet<string> {
-  return new Set(packet.requirements.mustHaves.filter((m) => namesCredential(m.text)).map((m) => m.key));
-}
-
-/** What each finding is about, by key: a must-have's words, or a skill's name (`applyEvidenceRules` `subjects`). */
-export function findingSubjects(packet: Partial<Pick<RolePacket, "requirements" | "competencies">> | null | undefined): ReadonlyMap<string, string> {
-  const out = new Map<string, string>();
-  for (const m of packet?.requirements?.mustHaves ?? []) out.set(m.key, m.text);
-  for (const c of packet?.competencies ?? []) if (!out.has(c.key)) out.set(c.key, c.name);
-  return out;
-}
-
-/**
  * The line or sentence of `source` that holds `quote` (whitespace and case aside): the candidate's words around a
- * quote, so the licence rule reads "RDH license CA expired in 2021" whole when a reading quoted only "RDH license CA".
+ * quote, so the skill floor reads a dated job line whole when a reading quoted only part of it (`liftableQuote`).
  * A quote over several lines gives all of them (at most six); one not found, null.
  */
 export function sentenceAround(quote: string, source: string): string | null {
@@ -306,8 +312,8 @@ type Combinable = Pick<EvidenceAssessment, "requirementFindings" | "competencyFi
  * three (a reading refused or unusable) the first is used. With none, the failure: an outage when any reading had one,
  * so the step is retried.
  */
-export function combineOutcomes(runs: ReadonlyArray<RunOutcome<Reading>>, sources: Partial<Record<EvidenceSource, string>>, credentials?: ReadonlySet<string>, subjects?: ReadonlyMap<string, string>, settle?: ReadingSettlement<Reading>): RunOutcome<Reading> {
-  return combineRunOutcomes(runs, (r) => verifyAssessmentQuotes(r, sources, credentials, subjects), TRIAGE_READINGS, settle);
+export function combineOutcomes(runs: ReadonlyArray<RunOutcome<Reading>>, sources: Partial<Record<EvidenceSource, string>>, settle?: ReadingSettlement<Reading>): RunOutcome<Reading> {
+  return combineRunOutcomes(runs, (r) => verifyAssessmentQuotes(r, sources), TRIAGE_READINGS, settle);
 }
 
 /**
@@ -343,8 +349,9 @@ export function middle<T extends string>(values: readonly T[], order: readonly T
  * - with `skills` (`skillFloor`) the skill findings are settled further from the readings: a skill one reading of three
  *   showed on a checked quote of the candidate's own work is partly shown, never more; never over a verified
  *   "contradicted"; never from a dated job line or a yes/no answer; never for a must-have;
- * - the words (summary, strengths, concerns, questions) all come from one reading, the one that agrees with the most
- *   middle answers, so they never contradict each other.
+ * - anything else comes from one reading, the one that agrees with the most middle answers. The CV reading writes no
+ *   words of its own since 1 December 2026: words taken from one reading beside the middle findings had said "the
+ *   resume shows volume but not accuracy" under a skill the findings showed.
  */
 export function combineReadings<R extends Combinable>(readings: readonly R[], opts: ReadingSettlement<R> = {}): R {
   const reqKeys = [...new Set(readings.flatMap((r) => r.requirementFindings.map((f) => f.requirementKey)))].sort();
@@ -370,68 +377,16 @@ export function combineReadings<R extends Combinable>(readings: readonly R[], op
  * still be found in the candidate's texts, or it fails the check like an invented one. A claim citing such
  * a source with nothing quoted is no evidence of anything either, so it never scores in full (`cvScoreOf`).
  */
-export function verifyAssessmentQuotes(a: EvidenceAssessment, sources: Partial<Record<EvidenceSource, string>>, credentials?: ReadonlySet<string>, subjects?: ReadonlyMap<string, string>): EvidenceAssessment {
+export function verifyAssessmentQuotes(a: EvidenceAssessment, sources: Partial<Record<EvidenceSource, string>>): EvidenceAssessment {
   const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
   const normalized = new Map<string, string>();
   for (const [k, v] of Object.entries(sources)) normalized.set(k, norm(v ?? ""));
-  // the line a checked quote sits on, in the source it names (or the first source holding it); an answer on the form
-  // ("Do you hold an active CA RDH license? No.") is read as the statement it makes ("I do not hold ...")
-  const lineOf = (e: Evidence): string | null => {
-    const quote = e.quote ?? "";
-    const answer = e.source === "application" ? formAnswerAround(quote, sources.application ?? "") : null;
-    if (answer) return answer;
-    const own = sources[e.source];
-    const texts = own !== undefined ? [own] : Object.values(sources).filter((s): s is string => !!s);
-    for (const t of texts) {
-      const line = sentenceAround(quote, t);
-      if (line) return line;
-    }
-    return null;
-  };
-  return applyEvidenceRules(
-    a,
-    (e) => {
-      const quote = norm(e.quote ?? "");
-      const src = normalized.get(e.source);
-      if (src !== undefined) return src.includes(quote);
-      return [...normalized.values()].some((s) => !!s && s.includes(quote));
-    },
-    { credentials, lineOf, ...(subjects ? { subjects } : {}) },
-  );
-}
-
-/**
- * The answer on the form a quote sits in (`formAnswerLines`: one line each, the question then the answer), read as the
- * statement it makes, with the question (`answerInContext`): "Do you hold an active CA RDH license? No." reads "I do not
- * hold an active CA RDH license", so the licence rule reads it as plainly as the same words in a résumé. Null when the
- * quote is not in a line of that shape.
- */
-export function formAnswerAround(quote: string, application: string): string | null {
-  const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
-  const q = norm(quote);
-  if (!q) return null;
-  for (const raw of application.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!norm(line).includes(q)) continue;
-    const asked = line.match(/^(.+\?)\s+(\S.*)$/);
-    if (asked) return answerInContext(asked[1] ?? "", asked[2] ?? "") ?? line;
-  }
-  return null;
-}
-
-/**
- * Whether an answer on the form (one line, the question then the answer: "Do you hold a current CPR certificate? No.")
- * says, read with its question, that they do not hold a licence, certificate, permit or registration: a "no" to "Do you
- * hold …?", "Do you have …?" or "Are you licensed …?" (`closedAnswer`), where what they do not hold is the credential
- * itself and never something about one (`saysNotHeld`, the licence rule's own test): "Do you have any restrictions on
- * your license? No." and "Do you have experience with CPR? No." say nothing of the kind. Nor does any other question
- * ("Has your licence ever been suspended? No.") or any other answer. The AI interview goes by it (`answeredNoOnTheForm`
- * in screening.ts). Pure.
- */
-export function formAnswerSaysNotHeld(line: string): boolean {
-  const asked = line.trim().match(/^(.+\?)\s+(\S.*)$/);
-  const said = asked ? closedAnswer(asked[1] ?? "", asked[2] ?? "") : null;
-  return !!said && !said.held && saysNotHeld(said.statement);
+  return applyEvidenceRules(a, (e) => {
+    const quote = norm(e.quote ?? "");
+    const src = normalized.get(e.source);
+    if (src !== undefined) return src.includes(quote);
+    return [...normalized.values()].some((s) => !!s && s.includes(quote));
+  });
 }
 
 /** The candidate's own record or words: a claim citing one of these must quote it, and the quote is checked. */
@@ -450,207 +405,12 @@ export function meaningfulQuote(quote: string | null | undefined): boolean {
   return words.filter((w) => w.length > 1 && !FILLER_WORDS.has(w)).length >= MIN_QUOTE_WORDS;
 }
 
-/**
- * Words that say a licence, certificate, permit or registration is not in force today: lapsed, expired, revoked and the
- * like, or still to come (pending, applied for, in training, enrolled, not yet). Under the licence rule
- * (`credentialFinding`) every one of these reads "unknown", for a person or the AI interview to ask about.
- */
-const NOT_HELD = /\b(expired|lapsed|inactive|revoked|suspended|not renewed|renewal not started|pending|applied for|applying for|awaiting|in progress|enrolled|enrolling|studying|in training|trainee|graduating|not yet|yet to|expected)\b/gi;
-const STILL_HELD = /\b(active|current|valid|reinstated|reactivated|good standing)\b|\bcurrently (licensed|certified|registered|active|valid|hold|holding)\b|(?<!\bnot )\brenewed\b/i;
-/** A status word just after a negation ("never lapsed", "not expired", "hasn't been suspended", "non-expired") says the opposite. */
-const NEGATED = /(\b(never|not|no|nor|without)\b[^.;,]{0,20}|n['’]t\s+(been\s+)?|\bnon-?\s*)$/i;
-/**
- * Words that say a person does not have or hold what follows them: "do not hold …", "never had …", "no longer have …",
- * "have no …", "No …" at the start, "without a …", and "not", "no longer" or "never been" before "licensed", "certified"
- * or "registered". Whether what follows is the credential is for `isTheCredential` to say.
- */
-const NOT_HAVING = new RegExp(
-  [
-    String.raw`\b(?:do|does|did)\s+not\s+(?:currently\s+)?(?:have|hold)\b`,
-    String.raw`\b(?:do|does|did)n['’]t\s+(?:currently\s+)?(?:have|hold)\b`,
-    String.raw`\bnever\s+(?:had|held)\b`,
-    String.raw`\bno\s+longer\s+(?:have|hold)\b`,
-    String.raw`\b(?:never\s+been|no\s+longer|not(?:\s+currently)?)(?=\s+(?:licensed|certified|registered)\b)`,
-    String.raw`\b(?:have|hold)\s+no\b`,
-    String.raw`^\s*no\b`,
-    String.raw`\bwithout\s+(?:a|an|any)\b`,
-  ].join("|"),
-  "gi",
-);
-/** The same said in one word, with nothing to follow. */
-const UNLICENSED = /\b(?:unlicensed|uncertified|unregistered)\b/i;
-/** "Never", "not" or "can't" a little before "without a license" turns it round: "never practised without a license". */
-const NOT_WITHOUT = /(?:\b(?:never|not|cannot)\b|n['’]t\b)[^.;,]{0,20}$/i;
-/**
- * Where the first thing a person says they do not have ends: at a comma (unless it sits inside "a current, valid …"), a
- * bracket, a dash or the end of the sentence, and at "and" or "but", which start a second thing or a second sentence.
- */
-const AFTER_THE_FIRST_THING = /(?:[.;:!?()\n]|(?<!\b(?:current|valid|active)),|\s[-–—]\s|\s+(?:and|but)\s)[\s\S]*$/i;
-/** From the first word that says what a thing is about or belongs to, or when: "restrictions | on your licence", "experience | with CPR", "my licence | yet". */
-const WHAT_IT_IS_ABOUT = /\s+(?:on|with|of|in|for|from|to|about|regarding|against|under|at|yet|currently|now|anymore|today)(?=\s|$)[\s\S]*$/i;
-/** Another one than the job asks for: "any other license", "a license in another state". */
-const ANOTHER_ONE = /\b(?:other|another|additional|different)\b/i;
-/** Words that stand for the credential in a reply about it: "I don't have it", "I do not have one". */
-const STANDS_FOR_IT = new Set(["it", "one", "that", "this", "any", "them", "those", "these"]);
-/** Still to come, or not settled: a "do not hold" with any of these is pending, so "unknown". */
-const NOT_SETTLED = /\b(yet|pending|applied|applying|awaiting|waiting|in progress|enrolled|studying|training|graduat\w*|expected|exam|soon|will)\b/i;
-
-/** A word naming a credential or the way to one: a part of a line with none of these is about something else. */
-const CREDENTIAL_WORD = /\b(licen[cs]\w*|certif\w*|registration|registered|permit|programs?|programmes?|credentials?|board|exam|rdh)\b/i;
-/** Words of a must-have that say nothing about which credential it is. */
-const GENERIC_SUBJECT_WORDS = new Set(["active", "current", "valid", "state", "must", "with", "and", "for", "hold", "holds", "have", "license", "licence", "licensed", "licenced", "licensure", "certificate", "certification", "certified", "registration", "registered", "permit", "credential", "credentials"]);
-/** A renewal's own state ("renewal expected 2026", "renewal in progress") is not the credential's. */
-const RENEWAL_BEFORE = /\brenewal\s+(?:is\s+|was\s+)?$/i;
-const RENEWAL_STATE = /^(expected|in progress|pending|applied for|applying for|awaiting)$/i;
-
-const wordsIn = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-/** The words of a must-have that say which credential it is: "ca" and "rdh" of "Active CA RDH license". */
-const ownWordsOf = (subject?: string | null): string[] => wordsIn(subject ?? "").filter((w) => w.length > 1 && !FILLER_WORDS.has(w) && !GENERIC_SUBJECT_WORDS.has(w));
-
-/**
- * The parts of a quote (or of the line around it) about the credential itself, split at semicolons, line breaks and
- * sentence ends. When some part names a credential, a part that names none ("renewal expected 2026") is left out; with
- * the must-have's own words (`subject`, e.g. "Active CA RDH license"), when some part names them, a part about another
- * qualification ("studying for local anesthesia permit") is left out too. With nothing named anywhere, the whole quote.
- */
-function aboutTheCredential(quote: string, subject?: string | null): string[] {
-  const clauses = quote
-    .split(/;|\r?\n|(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const own = ownWordsOf(subject);
-  const hasOwn = (c: string) => {
-    const w = wordsIn(c);
-    return own.some((o) => w.includes(o));
-  };
-  const named = (c: string) => CREDENTIAL_WORD.test(c) || hasOwn(c);
-  const anyNamed = clauses.some(named);
-  const ownSomewhere = own.length > 0 && clauses.some(hasOwn);
-  return clauses.filter((c) => (!anyNamed || named(c)) && (!ownSomewhere || hasOwn(c)));
-}
-
-/**
- * Whether a quote says a licence or certificate is not in force today: an expired-, pending- or in-training-like word
- * that is not negated, and nothing in the quote saying it is held (active, current, valid, renewed, reinstated, in good
- * standing). Only the parts about the credential count (`aboutTheCredential`): "RDH license CA #12345, renewal expected
- * 2026" is held, and "RDH license CA; studying for local anesthesia permit" is not about the RDH licence's state.
- */
-export function shownNotHeld(quote: string, subject?: string | null): boolean {
-  const parts = aboutTheCredential(quote, subject);
-  if (parts.some((c) => STILL_HELD.test(c))) return false;
-  for (const c of parts) {
-    for (const m of c.matchAll(NOT_HELD)) {
-      const at = m.index ?? 0;
-      const before = c.slice(Math.max(0, at - 30), at);
-      if (NEGATED.test(before)) continue;
-      if (RENEWAL_BEFORE.test(before) && RENEWAL_STATE.test(m[0])) continue;
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
- * Whether the first thing a person says they do not have or hold (`first`: the words after "do not hold", "have no",
- * "without a" …, as far as `AFTER_THE_FIRST_THING`) is the credential itself, and not something about one, another one, or
- * something else. It is read up to what it is about or belongs to (`WHAT_IT_IS_ABOUT`), and things joined by "or" are each
- * read ("a CPR or BLS certificate"). It is the credential when it ends in a word for one (`namesCredential`: "a California
- * RDH license", "licensed"), or in the must-have's own name for it (`own`: "CPR", "my RDH"), or stands for it in a reply
- * ("it", "a current one"). "Any restrictions on my license", "experience with CPR", "any license restrictions" and "a
- * license in any other state" are not.
- */
-function isTheCredential(first: string, own: readonly string[]): boolean {
-  if (ANOTHER_ONE.test(first)) return false;
-  return first
-    .replace(WHAT_IT_IS_ABOUT, "")
-    .split(/\s+(?:or|nor)\s+/i)
-    .some((named) => {
-      const words = wordsIn(named);
-      const last = words.at(-1);
-      if (!last) return false;
-      const standsForIt = words.some((w) => STANDS_FOR_IT.has(w)) && ownWordsOf(named).every((w) => STANDS_FOR_IT.has(w));
-      return namesCredential(last) || own.includes(last) || standsForIt;
-    });
-}
-
-/**
- * What a quote says apart from denying the credential, or null when it does not deny it. It denies it where, in a part
- * about the credential (`aboutTheCredential`), words of not having (`NOT_HAVING`) come before the credential itself
- * (`isTheCredential`), or it says "unlicensed", "uncertified" or "unregistered"; "never … without a license" says the
- * opposite (`NOT_WITHOUT`). The one reader of such words: a resume line, a reply in the AI interview and an answer on the
- * form all go through it (`plainlyNotHeld`, `credentialFinding`, `formAnswerSaysNotHeld`), so "I do not have any
- * restrictions on my license" is nowhere read as not holding one.
- */
-function apartFromTheDenial(quote: string, subject?: string | null): string | null {
-  const about = aboutTheCredential(quote, subject).join("; ");
-  const own = ownWordsOf(subject);
-  let denied = UNLICENSED.test(about);
-  let rest = "";
-  let from = 0;
-  for (const m of about.matchAll(NOT_HAVING)) {
-    const at = m.index ?? 0;
-    if (at < from) continue;
-    if (/^without/i.test(m[0]) && NOT_WITHOUT.test(about.slice(0, at))) continue;
-    const first = about.slice(at + m[0].length).replace(AFTER_THE_FIRST_THING, "");
-    if (!isTheCredential(first, own)) continue;
-    denied = true;
-    rest += about.slice(from, at);
-    from = at + m[0].length + first.length;
-  }
-  return denied ? rest + about.slice(from) : null;
-}
-
-/** Whether a quote says the candidate does not have or hold the credential (`apartFromTheDenial`). */
-const saysNotHeld = (quote: string, subject?: string | null): boolean => apartFromTheDenial(quote, subject) !== null;
-
-/**
- * Whether a quote says plainly that the candidate does not hold the credential, with nothing pending, lapsed or held
- * about it. What they say they do not have must be the credential itself, in a part about it (`saysNotHeld`); anything
- * pending or held anywhere in the quote keeps it from being plain.
- */
-export function plainlyNotHeld(quote: string, subject?: string | null): boolean {
-  return saysNotHeld(quote, subject) && !NOT_SETTLED.test(quote) && !STILL_HELD.test(quote) && !shownNotHeld(quote, subject);
-}
-
-type Met = EvidenceAssessment["requirementFindings"][number]["met"];
-
-/**
- * The licence rule for a credential must-have with a checked quote, read from the candidate's words (`text`: the line
- * the quote sits on, or the form's question a short answer replies to, so the finding never rests on which part of a
- * line the model chose to quote): "no" when the words say plainly the candidate does not hold it,
- * whatever the model answered; a lapsed, expired, pending or unclear credential is "unknown", never "no", "yes" or
- * "partially"; a "no" the words do not say plainly is "unknown". Words that say they do not hold it are never a "yes" or
- * a "partially" either: "I do not hold a current CPR certificate" is "unknown" (a lapsed one is not current either),
- * because the word that says a credential is in force sits inside what they say they do not hold. Only where the line
- * says one is in force apart from that ("my RN license is active, I do not hold a compact license") does the reading
- * stand, as anything else does. `subject`: the must-have's own words, so a part of the line about another qualification
- * is not read as this one.
- */
-export function credentialFinding(met: Met, text: string, subject?: string | null): Met {
-  if (plainlyNotHeld(text, subject)) return "no";
-  if (met === "no" || shownNotHeld(text, subject)) return "unknown";
-  const rest = apartFromTheDenial(text, subject);
-  return rest !== null && !STILL_HELD.test(rest) ? "unknown" : met;
-}
-
-/** The parts of a CV reading the evidence rules touch. */
-type Readable = Pick<EvidenceAssessment, "strengths" | "concerns" | "competencyFindings" | "requirementFindings">;
-type Claim = EvidenceAssessment["strengths"][number];
+/** The parts of a CV reading the evidence rules touch: its findings. */
+type Readable = Pick<EvidenceAssessment, "competencyFindings" | "requirementFindings">;
+/** A claim of a reading that writes some: the AI interview's scorecard (its strengths and concerns). */
+type Claim = Finding;
 type CompetencyFinding = EvidenceAssessment["competencyFindings"][number];
 type RequirementFinding = EvidenceAssessment["requirementFindings"][number];
-
-/**
- * What `applyEvidenceRules` may know beyond the quote itself:
- * - `credentials`: the must-haves the licence rule holds to (`credentialMustHaves`);
- * - `subjects`: what each finding is about, by key (`findingSubjects`);
- * - `lineOf(e)`: the candidate's line or sentence around a checked quote, for the licence rule (`sentenceAround`; an
- *   answer on the form read as the statement it makes, `formAnswerAround`).
- */
-export type EvidenceRuleOptions = {
-  credentials?: ReadonlySet<string>;
-  subjects?: ReadonlyMap<string, string>;
-  lineOf?: (e: Evidence) => string | null | undefined;
-};
 
 const YES_ANSWER = /^(?:yes|yeah|yep|yup|sure|correct|i do|i have|i am|i hold)\b/;
 const NO_ANSWER = /^(?:no|nope|not really|i do not|i don['’]t|i have not|i haven['’]t|i am not|i['’]m not)\b/;
@@ -658,57 +418,6 @@ const NO_ANSWER = /^(?:no|nope|not really|i do not|i don['’]t|i have not|i hav
 function yesOrNo(answer: string): boolean {
   const a = answer.replace(/\s+/g, " ").trim().toLowerCase();
   return YES_ANSWER.test(a) || NO_ANSWER.test(a);
-}
-// Each reads the last question from its start, after a leading "And" or "So" ("So do you hold …?"): "Which
-// certifications do you hold …?" has "do you hold" in it and is no closed question.
-const HOLD_QUESTION = /^(?:(?:and|so)\b,?\s+)?(?:do|did|does)\s+you\s+(?:currently\s+|still\s+)?(have|hold)\b\s*(.*)$/i;
-const ARE_YOU_QUESTION = /^(?:(?:and|so)\b,?\s+)?are\s+you\s+(?:currently\s+|still\s+)?((?:licensed|certified|registered)\b.*)$/i;
-/** A question that asks them to name something: which, what, how, when, where, who or whose. */
-const OPEN_QUESTION = /^(?:(?:and|so)\b,?\s+)?(?:which|what|how|when|where|who|whose)\b/i;
-
-/** The last question in an assistant's message ("Thanks, that helps. Next: Do you hold ...?"), or the whole message. */
-const lastQuestionOf = (question: string): string => {
-  const q = question.replace(/\s+/g, " ").trim();
-  return q.split(/(?<=[.!?:])\s+/).filter((s) => s.endsWith("?")).at(-1) ?? q;
-};
-
-/** Whether the last question in an assistant's message asks them to name something ("Which certifications do you hold?"): a bare yes or no answers none of it. */
-const asksOpenly = (question: string): boolean => OPEN_QUESTION.test(lastQuestionOf(question));
-
-/**
- * A yes or no to a closed question about holding something ("Do you hold ...?", "Do you have ...?", "Are you licensed
- * ...?"), as the statement it makes and whether it says held: a bare "No" to "Do you hold a California RDH license?" is
- * { held: false, statement: "I do not hold a California RDH license" }. Null for any other question, for one that asks
- * them to name something (`asksOpenly`: a "yes" to "Which certifications do you hold …?" names none), and for anything but
- * a yes or a no. Pure.
- */
-export function closedAnswer(question: string, answer: string): { held: boolean; statement: string } | null {
-  const a = answer.replace(/\s+/g, " ").trim().toLowerCase();
-  const no = NO_ANSWER.test(a);
-  const yes = YES_ANSWER.test(a) && !no;
-  if (!yes && !no) return null;
-  const asked = lastQuestionOf(question);
-  if (OPEN_QUESTION.test(asked)) return null;
-  const hold = asked.match(HOLD_QUESTION);
-  const are = asked.match(ARE_YOU_QUESTION);
-  const rest = (s: string) => s.replace(/[?.!\s]+$/, "");
-  if (hold) return { held: yes, statement: `${no ? `I do not ${hold[1]!.toLowerCase()}` : `I ${hold[1]!.toLowerCase()}`} ${rest(hold[2] ?? "")}`.trim() };
-  if (are) return { held: yes, statement: `${no ? "I am not" : "I am"} ${rest(are[1] ?? "")}`.trim() };
-  return null;
-}
-
-/**
- * A short answer read with the question it replies to, as one statement the evidence rules can read: a bare "No" to "Do
- * you hold a California RDH license?" reads "I do not hold a California RDH license", a bare "Yes" reads "I hold a
- * California RDH license" (`closedAnswer`). A yes or no to any other closed question reads as the question followed by
- * the answer. A yes or no to a question that asks them to name something (`asksOpenly`: "Which certifications do you
- * hold …?") says nothing, and anything else ("Maybe", "Dentrix") is not a plain answer to a closed question: null. Pure.
- */
-export function answerInContext(question: string, answer: string): string | null {
-  if (asksOpenly(question)) return null;
-  const closed = closedAnswer(question, answer);
-  if (closed) return closed.statement;
-  return yesOrNo(answer) ? `${lastQuestionOf(question)} ${answer.trim()}` : null;
 }
 
 type QuoteCheck = "verified" | "failed" | "thin" | "none";
@@ -726,8 +435,8 @@ function keptEvidence(e: Evidence, c: QuoteCheck): Evidence {
 
 /**
  * The claims of a reading (strengths, concerns) after the quote check: one whose quote is not in the source is dropped;
- * one quoting too little to show anything (`meaningfulQuote`), or nothing, is kept and marked "no quote". The CV reading
- * and the AI interview's scorecard both pass theirs through it.
+ * one quoting too little to show anything (`meaningfulQuote`), or nothing, is kept and marked "no quote". The AI
+ * interview's scorecard passes its claims through it; the CV reading writes none.
  */
 export function checkedClaims(claims: readonly Claim[], inSource: (e: Evidence) => boolean): Claim[] {
   return claims.flatMap((f) => {
@@ -740,21 +449,17 @@ export function checkedClaims(claims: readonly Claim[], inSource: (e: Evidence) 
 /**
  * The evidence rules a CV reading passes before anyone sees it. `inSource(e)` says whether a non-empty quote is in the
  * candidate's own text.
- * - A strength or concern whose quote is not in the source is dropped (`checkedClaims`).
  * - A skill or must-have finding whose quote is not in the source keeps its place without the quote: "evidenced" becomes
  *   "partially evidenced", a must-have "yes" becomes "partially".
  * - A must-have "no" stands only on a verified quote from the candidate; otherwise it becomes "unknown": a gap is a
  *   question to ask, never a conclusion.
  * - A quote too short to show anything (`meaningfulQuote`: a lone "yes", "I do", one word) is no evidence: it is taken
- *   off and the claim is marked "no quote", as if nothing were quoted (so a "yes" on it never scores in full).
- * - The licence rule (`credentialFinding`), for a credential must-have (`credentials`: one that names a licence,
- *   certificate, permit or registration) with a checked quote, read from the candidate's words around the quote
- *   (`lineOf`), never only the part the model chose: "no" when they say plainly they do not hold it, whatever the model
- *   answered; lapsed, expired, pending or unclear is "unknown".
- * - A claim about the candidate with nothing quoted is kept and marked `unquoted`, so the page says "no quote".
- * The model's own `unquoted` marks are never trusted: the flag is recomputed here.
+ *   off and the finding is marked "no quote", as if nothing were quoted (so a "yes" on it never scores in full).
+ * - A finding about the candidate with nothing quoted is kept and marked `unquoted`, so the page says "no quote".
+ * The model's own `unquoted` marks are never trusted: the flag is recomputed here. No rule reads what a must-have is
+ * (a licence, a card, a skill): the application form settles the must-haves it asks about (`settleByForm`).
  */
-export function applyEvidenceRules<T extends Readable>(a: T, inSource: (e: Evidence) => boolean, opts: EvidenceRuleOptions = {}): T {
+export function applyEvidenceRules<T extends Readable>(a: T, inSource: (e: Evidence) => boolean): T {
   const check = (e: Evidence | undefined): QuoteCheck => {
     if (!e?.quote?.trim()) return "none";
     if (!meaningfulQuote(e.quote)) return "thin";
@@ -770,9 +475,7 @@ export function applyEvidenceRules<T extends Readable>(a: T, inSource: (e: Evide
     const evidence = !f.evidence ? undefined : keptEvidence(f.evidence, c);
     if (f.met === "no" && c !== "verified") return { ...f, evidence, met: "unknown" };
     const met = c === "failed" && f.met === "yes" ? "partially" : f.met;
-    // The licence rule, on a quote that stands, read from the candidate's line around it.
-    if (opts.credentials?.has(f.requirementKey) && c === "verified" && f.evidence?.quote) return { ...f, evidence, met: credentialFinding(met, opts.lineOf?.(f.evidence) ?? f.evidence.quote, opts.subjects?.get(f.requirementKey) ?? null) };
     return { ...f, evidence, met };
   });
-  return { ...a, strengths: checkedClaims(a.strengths, inSource), concerns: checkedClaims(a.concerns, inSource), competencyFindings, requirementFindings };
+  return { ...a, competencyFindings, requirementFindings };
 }

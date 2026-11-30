@@ -268,7 +268,7 @@ describe("the candidate panel", () => {
     id: "a1", role: { id: "r1", title: "Dental Assistant", status: "open" }, candidate: { firstName: "Alex", lastName: "Example", name: "Alex Example", email: "alex@example.com", phone: "(555) 010-0100" },
     appliedAt: daysAgo(2), source: "linkedin", sourceLabel: "LinkedIn", stage: "triaged", tab: "new", label: "New", toldState: null, toldLabel: null, toldAt: null,
     cv: { id: "d1", filename: "resume.pdf", mime: "application/pdf", sizeBytes: 1000, status: "clean", statusLabel: "Checked", hasText: true },
-    cvScore: strong, cvReview: { summary: "A strong fit on paper.", strengths: [{ claim: "Licensed and experienced", quote: "RDA licence, renewed 2025", from: "from the resume" }], concerns: [], openQuestions: [{ question: "Why leave the current practice?", whyItMatters: "Tenure matters here." }] },
+    cvScore: strong,
     screeningAnswers: [{ key: "f1", question: "Can you work Saturdays?", kind: "yes_no", answer: "No", flagged: true, flag: "Answered No: Can you work Saturdays?" }, { key: "f3", question: "Years of chairside experience?", kind: "number", answer: "3", flagged: false, flag: null }],
     aiInterview: null, actions: candidateActions(facts({})), ...over,
   });
@@ -347,9 +347,8 @@ describe("the candidate panel", () => {
     expect(words).toContain("2 of 2 must-haves shown");
     expect(words).toContain("Active RDA licence Must-have 40 points Shown \"RDA licence, renewed 2025\", from the resume");
     expect(words).toContain("Digital radiography Important 20 points Partly shown");
-    // the AI's own words, folded
-    expect(html).toContain("<summary>AI review</summary>");
-    expect(words).toContain("A strong fit on paper.");
+    // the requirements with their quotes are the resume reading's whole say: no written review beside them (1 December 2026)
+    expect(html).not.toContain("<summary>AI review</summary>");
     // the application: a "No" is flagged, the contact details, where they came from, and the resume in a frame of this site
     expect(html).toMatch(/Can you work Saturdays\?<\/span><span class="pill caution sm">(?:(?!<\/span>)[\s\S])*No<\/span>/);
     expect(html).toContain('<a href="mailto:alex@example.com">alex@example.com</a>');

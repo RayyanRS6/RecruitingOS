@@ -130,7 +130,7 @@ function BigScore({ view, label, children }: { view: ScoreView; label: string; c
   );
 }
 
-/** The AI's own words about a resume or an interview, folded: a summary, strengths, concerns and open questions. Words only. */
+/** The AI interview scorecard's own words, folded: a summary, strengths, concerns and open questions. Words only. */
 function Review({ review }: { review: AiReview }) {
   const points = (items: ReviewPoint[]) => (
     <ul className={BULLETS}>
@@ -181,7 +181,6 @@ function ResumeMatch({ panel: p }: { panel: CandidatePanelView }) {
             ))}
           </ul>
         ) : null}
-        {p.cvReview ? <Review review={p.cvReview} /> : null}
       </div>
     </Card>
   );

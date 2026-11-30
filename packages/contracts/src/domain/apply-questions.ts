@@ -11,20 +11,30 @@ import { z } from "zod";
  * person applies.
  *
  * No answer ever holds or declines anyone. A "No" to a yes/no question is a flag on the person's row and panel
- * ("Answered No: <question>"), and every answer is given to the CV reading as evidence. Every question passes the
- * fairness check before it is saved: one that asks about a protected characteristic is refused.
+ * ("Answered No: <question>"), and every answer is given to the CV reading as evidence. A yes/no question about a
+ * must-have (`mustHaveKey`) settles that must-have, the same way whatever it is: "Yes" shows it, "No" marks it missing.
+ * Every question passes the fairness check before it is saved: one that asks about a protected characteristic is refused.
  */
 export const FormQuestionKey = z.string().trim().min(1).max(100);
 
 const FormQuestionBase = {
   key: FormQuestionKey,
   question: z.string().trim().min(1).max(500),
-  /** One plain line under the question; shown to candidates. */
+  /** One plain line under the question, written by a person in the job editor; shown to candidates. */
   help: z.string().trim().max(300).optional(),
   required: z.boolean().default(true),
 };
 
-export const YesNoQuestion = z.object({ kind: z.literal("yes_no"), ...FormQuestionBase });
+export const YesNoQuestion = z.object({
+  kind: z.literal("yes_no"),
+  ...FormQuestionBase,
+  /**
+   * The must-have this question asks about, by its key (`requirements.mustHaves[].key`). The answer settles it in code
+   * (`settleByForm` in packages/agents): "Yes" is shown and "No" is missing, for a licence, a card or anything else, and
+   * the AI interview never asks about it again. The job writer sets it; the editor keeps it while the question is kept.
+   */
+  mustHaveKey: FormQuestionKey.optional(),
+});
 export const ChoiceQuestion = z.object({ kind: z.literal("choice"), ...FormQuestionBase, options: z.array(z.string().trim().min(1).max(80)).min(2).max(8) });
 export const NumberQuestion = z.object({
   kind: z.literal("number"),
@@ -36,6 +46,19 @@ export const NumberQuestion = z.object({
 });
 export const FormQuestion = z.discriminatedUnion("kind", [YesNoQuestion, ChoiceQuestion, NumberQuestion]);
 export type FormQuestion = z.infer<typeof FormQuestion>;
+
+/**
+ * A form question as the job writer writes it (`WrittenJob`): never a line under it. An AI-written line told candidates
+ * to do what the question's two buttons cannot hold ("tell us when you could get it"); a person may still add one in
+ * the job editor.
+ */
+export const WrittenFormQuestion = z.discriminatedUnion("kind", [YesNoQuestion.omit({ help: true }), ChoiceQuestion.omit({ help: true }), NumberQuestion.omit({ help: true })]);
+export type WrittenFormQuestion = z.infer<typeof WrittenFormQuestion>;
+
+/** The must-haves the form settles, by key: those a yes/no question names (`mustHaveKey`). The AI interview never asks about them. */
+export function mustHavesOnTheForm(questions: readonly FormQuestion[]): ReadonlySet<string> {
+  return new Set(questions.flatMap((q) => (q.kind === "yes_no" && q.mustHaveKey ? [q.mustHaveKey] : [])));
+}
 export type FormQuestionKind = FormQuestion["kind"];
 export const FORM_QUESTION_KIND_LABEL: Record<FormQuestionKind, string> = { yes_no: "Yes or no", choice: "Choice", number: "Number" };
 

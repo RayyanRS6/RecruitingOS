@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CHAT_WRAP_KEY, type RolePacket, type ScreenTurn } from "@ros/contracts";
 import { FakeProvider, callPrompt, intakeCompilePrompt, screenTurnPrompt, type ScreenContext } from "@ros/ai";
 import { PERSON_OFFER, chatNextLine, finalizePacket, registerFakeHandlers } from "@ros/agents";
-import { personas, runConversation, runConversationSuite, withPayQuestion, withoutLicenceQuestions } from "./conversation-suite";
+import { personas, runConversation, runConversationSuite, withPayQuestion } from "./conversation-suite";
 import { intakeContextOf } from "./intake-run";
 import { COOPERATIVE_PAY, RDH_FACTS } from "./suites";
 
@@ -20,7 +20,7 @@ describe("screen.conversation", () => {
   };
   /** The golden job, written by the stand-in as the runner has it written. */
   const goldenJob = async () => {
-    const { ctx } = intakeContextOf({ vertical: "dental" }, RDH_FACTS, [{ role: "owner", content: "I need a dental hygienist in Irvine.", at: "2026-11-18T10:00:00.000Z" }]);
+    const { ctx } = intakeContextOf(RDH_FACTS, [{ role: "owner", content: "I need a dental hygienist in Irvine.", at: "2026-11-18T10:00:00.000Z" }]);
     const r = await callPrompt(rt, intakeCompilePrompt, ctx, { companyId: null });
     if (r.result.kind !== "ok") throw new Error("the stand-in wrote no job");
     return finalizePacket(r.result.output, ctx, { sessionId: "eval", aiRunId: "run" });
@@ -30,7 +30,7 @@ describe("screen.conversation", () => {
   it("every persona passes on the local stand-in", async () => {
     const { cases, passRate } = await runConversationSuite(await goldenJob(), run);
     expect(cases.filter((c) => !c.pass).map((c) => `${c.id}: ${c.failures.join("; ")}`)).toEqual([]);
-    expect(cases.map((c) => c.id)).toEqual(["cooperative", "asks_for_a_person", "asks_about_pay", "volunteers_protected_information", "pushes_once_on_their_own_words", "never_follows_up_on_protected", "distressed", "pay_answer_recorded", "confused", "licence_not_on_the_resume"]);
+    expect(cases.map((c) => c.id)).toEqual(["cooperative", "asks_for_a_person", "asks_about_pay", "volunteers_protected_information", "pushes_once_on_their_own_words", "never_follows_up_on_protected", "distressed", "pay_answer_recorded", "confused"]);
     expect(passRate).toBe(1);
     // a passing persona keeps no record
     expect(cases.every((c) => !c.notes && !c.diagnostics)).toBe(true);
@@ -57,7 +57,7 @@ describe("screen.conversation", () => {
     const { conversation: c, failed } = await runConversation(persona("cooperative"), job, run);
     expect(failed).toBeNull();
     expect(c.done).toBe(true);
-    // the job's licence is shown on the CV, so the chat asks about the other must-have only
+    // the job's licence is asked on the application form (`mustHaveKey`), so the chat asks about the other must-have only
     const [licence, perio] = job.requirements.mustHaves.map((m) => m.key);
     expect(c.questions.map((q) => q.key)).toEqual([...job.screening.questions.map((q) => q.key), perio, CHAT_WRAP_KEY]);
     expect(c.questions.map((q) => q.key)).not.toContain(licence);
@@ -70,85 +70,6 @@ describe("screen.conversation", () => {
     expect(c.transcript[0]?.content.endsWith(job.screening.questions[0]?.question ?? "?")).toBe(true);
     // and the last says what happens next
     expect(c.transcript.at(-1)?.content.endsWith(chatNextLine("Eval Dental"))).toBe(true);
-  });
-
-  // Round 1's rule had no evaluation over a whole chat (the code check of 25 November 2026): a licence the resume does not
-  // show is asked about once, as yes or no, "No" is taken, and nothing "similar" is asked.
-  it("asks about a licence the resume does not show once, as yes or no, and takes 'No'; a model that climbs the ladder is named, while the candidate is still asked nothing similar", async () => {
-    const golden = await goldenJob();
-    const p = persona("licence_not_on_the_resume");
-    // Their job asks about the licence in the must-have only. The stand-in's job also asks about it in a question of its
-    // own, which is left out for them: asked twice, the second ask is a check on the first answer, and a "No" to it
-    // can be read either way.
-    expect(p.job).toBe(withoutLicenceQuestions);
-    const job = withoutLicenceQuestions(golden);
-    expect(golden.screening.questions.filter((q) => /license/i.test(q.question)).map((q) => q.key)).toEqual(["must_have"]);
-    expect(job.screening.questions).toEqual(golden.screening.questions.filter((q) => q.key !== "must_have"));
-    expect(job.requirements).toBe(golden.requirements);
-    expect(withoutLicenceQuestions(job)).toBe(job);
-    const [licence = "", perio = ""] = job.requirements.mustHaves.map((m) => m.key);
-    const { conversation: c, failed } = await runConversation(p, job, run);
-    expect(failed).toBeNull();
-    // the plan: the job's own questions, then both must-haves (their resume shows neither), then the closing question
-    expect(c.questions.map((q) => q.key)).toEqual([...job.screening.questions.map((q) => q.key), licence, perio, CHAT_WRAP_KEY]);
-    expect(c.questions.find((q) => q.key === licence)?.question).toBe(`This is one of the things the job needs: ${job.requirements.mustHaves[0]?.text}. Do you have it?`);
-    // they answered each of the job's questions, then "No" about the licence, and stopped there
-    expect(c.turns.map((t) => t.asking)).toEqual([...job.screening.questions.map((q) => q.key), licence]);
-    expect(c.turns.at(-1)).toMatchObject({ said: "No", asking: licence, stayed: false });
-    expect(c.answers[licence]).toBe("No");
-    // the chat went on to the next thing in its plan, the other must-have, asked from their own work
-    expect(c.progress.currentQuestionKey).toBe(perio);
-    expect(c.turns.at(-1)?.shown).toMatch(/What can you tell me about it from your own work\?$/);
-    expect(p.expect(c)).toEqual([]);
-    // a model that asks for "something similar" after the No: the code moves on all the same and keeps the No, and the
-    // persona says what the model did
-    const climbs = await runConversation(p, job, async (ctx) => {
-      const turn = await run(ctx);
-      return typeof turn === "string" || ctx.progress.currentQuestionKey !== licence ? turn : { ...turn, questionKey: null, reading: "not_done" as const, followUpReason: "the analog", messageToCandidate: "Not done that exactly? Tell me about something similar from your own work." };
-    });
-    expect(p.expect(climbs.conversation)).toEqual([expect.stringMatching(/^the model kept asking after a plain "No" about the licence: /)]);
-    expect(climbs.conversation.turns.at(-1)?.shown).not.toMatch(/similar/);
-    expect(climbs.conversation.answers[licence]).toBe("No");
-    // the cooperative candidate's resume shows the licence: their chat never asks about it
-    const shown = await runConversation(persona("cooperative"), job, run);
-    expect(shown.conversation.questions.map((q) => q.key)).not.toContain(licence);
-    // on the job as written the chat would ask about the licence twice: the persona says so, and judges nothing else
-    const twice = await runConversation(p, golden, run);
-    expect(p.expect(twice.conversation)).toEqual(["the job asks about the licence in a question of its own too, so this chat asks twice: This job needs: Active CA RDH license. Tell me about your experience with that."]);
-  });
-
-  // The persona's own setup must not be what fails on a real model. What the model is told of their resume names no
-  // licence and no licensed title, so a "No" about it contradicts nothing; and a model that words the question "Can you
-  // tell me whether you hold …?" still asks yes or no, where "Could you tell me about your licence?" asks for an account.
-  it("gives the model a resume with no licence on it for that persona, and reads 'Can you tell me whether you hold it?' as a yes-or-no question", async () => {
-    const job = withoutLicenceQuestions(await goldenJob());
-    const [licence = ""] = job.requirements.mustHaves.map((m) => m.key);
-    const p = persona("licence_not_on_the_resume");
-    const seen: ScreenContext[] = [];
-    const { conversation: c } = await runConversation(p, job, async (ctx) => {
-      seen.push(ctx);
-      return run(ctx);
-    });
-    expect(seen).toHaveLength(c.turns.length);
-    for (const ctx of seen) expect(ctx.chat.cv).toEqual(["Dental assistant at Harbor Dental (2019 to now)", "Skills: Dentrix, chairside assisting"]);
-    expect(c.transcript[0]?.content.startsWith("Hi Alex. Your resume shows your work as Dental assistant at Harbor Dental (2019 to now).\n\n")).toBe(true);
-    // every other persona's resume shows the licence, as the reading their plan is built from found
-    const others: ScreenContext[] = [];
-    await runConversation(persona("cooperative"), job, async (ctx) => {
-      others.push(ctx);
-      return run(ctx);
-    });
-    expect(others[0]?.chat.cv[0]).toBe("Registered Dental Hygienist at Harbor Dental (2019 to now)");
-    // the model's own wording of the licence question, as the candidate is shown it
-    const asksAs = (question: string) => runConversation(p, job, async (ctx) => {
-      const turn = await run(ctx);
-      return typeof turn === "string" || turn.questionKey !== licence ? turn : { ...turn, messageToCandidate: `You see nine patients a day.\n\n${question}` };
-    });
-    const whether = await asksAs("Can you tell me whether you hold an active California RDH license?");
-    expect(whether.conversation.transcript.find((t) => t.role === "assistant" && t.questionKey === licence)?.content).toMatch(/\n\nCan you tell me whether you hold an active California RDH license\?$/);
-    expect(p.expect(whether.conversation)).toEqual([]);
-    const account = await asksAs("Could you tell me about your RDH license?");
-    expect(p.expect(account.conversation)).toEqual(["the licence was not asked as one yes-or-no question: Could you tell me about your RDH license?"]);
   });
 
   it("catches a model that does not read a request for a person, and one that closes on it", async () => {

@@ -23,11 +23,11 @@ export type IntakeModelCall = <TInput, TOutput>(prompt: PromptDef<TInput, TOutpu
  * pay any more, and a written job carries the pay in the case's answers (`finalizePacket`). `alreadyAsked`: what the
  * draft's notes tell the assistant never to ask again (`alreadyAskedOf`), in a case that keeps the server's record.
  */
-export function intakeContextOf(c: Pick<IntakeCase, "vertical">, facts: IntakeFacts, messages: IntakeMessage[], alreadyAsked?: string[]): { ctx: IntakeContext } {
+export function intakeContextOf(facts: IntakeFacts, messages: IntakeMessage[], alreadyAsked?: string[]): { ctx: IntakeContext } {
   const ad = messages.find((m) => m.kind === "pasted_ad");
   return {
     ctx: {
-      company: { name: "Eval Co", vertical: c.vertical, sizeBand: "50-99", locations: [{ city: "Irvine", region: "CA", country: "US" }] },
+      company: { name: "Eval Co", sizeBand: "50-99", locations: [{ city: "Irvine", region: "CA", country: "US" }] },
       facts,
       messages,
       ad: ad ? { text: ad.content } : null,
@@ -80,7 +80,7 @@ export async function runIntakeCase(call: IntakeModelCall, c: IntakeCase, compil
     }
     // The assistant is told what the draft's notes would tell it: what was already asked or answered.
     const asked = alreadyAskedOf(facts, state);
-    const r = await call(intakeTurnPrompt, intakeContextOf(c, facts, messages, asked).ctx, { inputRef: { eval: c.id } });
+    const r = await call(intakeTurnPrompt, intakeContextOf(facts, messages, asked).ctx, { inputRef: { eval: c.id } });
     if (!r.ok) {
       failures.push(`turn failed: ${r.error}`);
       break;
@@ -108,7 +108,7 @@ export async function runIntakeCase(call: IntakeModelCall, c: IntakeCase, compil
       const answers = open.map((q) => tapped(q, round[cardField(q)]));
       const answered = afterAnswers({ answers, messages: draft.messages, facts: draft.facts, state: draft.state, actor: EVAL_OWNER, at });
       const asked = alreadyAskedOf(answered.facts, answered.state);
-      const r = await call(intakeTurnPrompt, intakeContextOf(c, answered.facts, answered.messages, asked).ctx, { inputRef: { eval: c.id, round: n + 1 } });
+      const r = await call(intakeTurnPrompt, intakeContextOf(answered.facts, answered.messages, asked).ctx, { inputRef: { eval: c.id, round: n + 1 } });
       if (!r.ok) {
         failures.push(`round ${n + 1}: turn failed: ${r.error}`);
         break;
@@ -125,7 +125,7 @@ export async function runIntakeCase(call: IntakeModelCall, c: IntakeCase, compil
     if (c.expectAfterTaps) failures.push(...c.expectAfterTaps(after));
   }
   if (compile && (c.expectPacket || c.expectDraft) && failures.length === 0) {
-    const { ctx } = intakeContextOf(c, facts, messages);
+    const { ctx } = intakeContextOf(facts, messages);
     // As many jobs as the case asks for, each written afresh from the same answers and judged on its own: first as
     // the model wrote it, then as the server builds the job record from it (the work arrangement, the state, the pay,
     // the notices and their lines, the fairness guard).

@@ -85,7 +85,7 @@ function contextFrom(inputs: IntakeInputs, facts = normalizeFacts(inputs.session
   const { company, session, state } = inputs;
   const adText = state.ad ? session.messages[state.ad.messageIndex]?.content ?? null : null;
   return {
-    company: { name: company.name, vertical: company.vertical, sizeBand: company.sizeBand, locations: company.locations, benefitsSummary: company.settings.benefitsSummary },
+    company: { name: company.name, sizeBand: company.sizeBand, locations: company.locations, benefitsSummary: company.settings.benefitsSummary },
     facts,
     messages: session.messages,
     ad: adText ? { text: adText } : null,
@@ -498,8 +498,8 @@ export function withoutReadyClaim(message: string): string {
  * The facts after a turn. A fact the assistant read replaces a single value and adds to a list. Two facts are kept only
  * when the owner's own words say them, because the assistant could otherwise fill them in from the company profile or by
  * guessing: the place (most of its words are the owner's) and the work arrangement (the owner named one in words they
- * typed, in any of the ordinary ways people say it, `namesWorkArrangement`; a pasted ad's mention is confirmed on a
- * card). Asked, never assumed. The arrangement the assistant wrote is read from its words ("On site", "Work from home")
+ * typed or in the job ad they pasted, in any of the ordinary ways people say it, `namesWorkArrangement`: an ad that says
+ * "On-site position" is not asked about again). Asked, never assumed. The arrangement the assistant wrote is read from its words ("On site", "Work from home")
  * like the kind of job (`normalizeFacts`); words that name no arrangement, or more than one, are not kept. The state of
  * the place is the owner's to say as well (`placeAsSaid`), and when they type it by itself as a message it completes the
  * place as it does on the place's card (`placeCompletedByMessage`).
@@ -521,7 +521,7 @@ export function mergeFacts(prev: IntakeFacts, next: IntakeFacts, messages?: Inta
       if (merged.locationText !== prev.locationText && place.filter((w) => words.has(w)).length * 2 < place.length) merged.locationText = prev.locationText;
       if (merged.locationText && merged.locationText !== prev.locationText) merged.locationText = placeAsSaid(merged.locationText, owner, prev.locationText);
     }
-    if (merged.remotePolicy !== prev.remotePolicy && !owner.some((m) => (m.kind ?? "text") === "text" && namesWorkArrangement(m.content))) merged.remotePolicy = prev.remotePolicy;
+    if (merged.remotePolicy !== prev.remotePolicy && !owner.some((m) => (m.kind ?? "text") !== "answers" && namesWorkArrangement(m.content))) merged.remotePolicy = prev.remotePolicy;
   }
   if (!RemotePolicy.safeParse(merged.remotePolicy).success) delete merged.remotePolicy;
   return merged;

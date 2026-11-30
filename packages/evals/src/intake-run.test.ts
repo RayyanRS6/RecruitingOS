@@ -27,7 +27,7 @@ function standIn() {
   /** The stand-in's own job from a case's answers, written before the case is run (its calls are not counted). */
   const draftOf = async (c: IntakeCase, answers: Partial<IntakeFacts> = c.facts ?? {}): Promise<WrittenJob> => {
     const messages: IntakeMessage[] = c.ownerMessages.map((content) => ({ role: "owner", content, at: "2026-11-18T12:00:00.000Z", kind: "text" }));
-    const r = await callPrompt(rt, intakeCompilePrompt, intakeContextOf(c, { ...EMPTY_FACTS, ...answers }, messages).ctx, { companyId: null });
+    const r = await callPrompt(rt, intakeCompilePrompt, intakeContextOf({ ...EMPTY_FACTS, ...answers }, messages).ctx, { companyId: null });
     if (r.result.kind !== "ok") throw new Error(`the stand-in did not write a job: ${r.result.kind}`);
     fake.calls.length = 0;
     return r.result.output;

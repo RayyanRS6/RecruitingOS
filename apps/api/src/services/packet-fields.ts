@@ -98,7 +98,8 @@ function formQuestions(base: readonly FormQuestion[], sent: NonNullable<Edit["fo
   return matched("Screening question", base, sent, (q) => q.question, "fq").map(({ sent: q, before, key }, i): FormQuestion => {
     const help = optionalText(q.help, before?.help);
     const common = { key, question: q.question, ...(help ? { help } : {}), required: q.required ?? before?.required ?? true };
-    if (q.kind === "yes_no") return { kind: "yes_no", ...common };
+    // A kept question keeps the must-have it asks about (`mustHaveKey`); the guard takes off a link to one that is gone.
+    if (q.kind === "yes_no") return { kind: "yes_no", ...common, ...(before?.kind === "yes_no" && before.mustHaveKey ? { mustHaveKey: before.mustHaveKey } : {}) };
     if (q.kind === "choice") {
       const options: string[] = [];
       for (const o of q.options) if (!options.some((x) => sameWords(x, o))) options.push(o);

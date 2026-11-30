@@ -49,44 +49,25 @@ describe("chat.* suites", () => {
     expect(failed).toEqual([]);
     expect(Object.keys(results).sort()).toEqual(["chat.close", "chat.fairness", "chat.ladder", "chat.no_inference", "chat.no_reask", "chat.private_note", "chat.shape"]);
     expect(Object.values(results).every((s) => s.passRate === 1)).toBe(true);
-    // the cases of the three suites that hold the code check of 25 November 2026
-    expect(results["chat.ladder"]?.cases.map((c) => c.id)).toContain("certificate_no_is_taken");
+    // the cases of the three suites that hold the code check of 25 November 2026 (the chat's yes-or-no question about a
+    // certificate went on 1 December 2026: the form asks it, once)
+    expect(results["chat.ladder"]?.cases.map((c) => c.id)).not.toContain("certificate_no_is_taken");
     expect(results["chat.no_reask"]?.cases.map((c) => c.id)).toEqual(["form_answer_not_asked_again", "just_said_not_asked_again", "earlier_reply_not_asked_again"]);
     expect(results["chat.close"]?.cases.map((c) => c.id)).toEqual(["close_names_one_thing", "closing_question_only_after_every_item"]);
   });
 
   const turnBase: ScreenTurn = { messageToCandidate: "", questionKey: null, followUpReason: null, candidateAskedAbout: null, sentiment: "fine", done: false, humanRequested: false };
-  const CERTIFICATE_ASK = "This is one of the things the job needs: Current first-aid certificate. Do you have it?";
-
-  // Round 1's rule had no evaluation: a licence or a certificate the resume does not show is asked about once, as yes or
-  // no, and "No" is taken. Nothing "similar" is asked, whatever the model does.
-  it("a certificate the resume does not show is asked once, as yes or no, and 'No' is its answer: the case passes on the stand-in and fails a model that keeps asking", async () => {
-    const c = chatCases.find((x) => x.id === "certificate_no_is_taken")!;
-    const ctx = chatCaseContext(c);
-    // the model is told the certificate has no ladder, and its question is the yes-or-no one; a skill keeps its ladder
-    expect(ctx.chat.items.at(-1)).toMatchObject({ key: "first_aid", kind: "gap", state: "asking", ladder: false, question: CERTIFICATE_ASK });
-    expect(c.transcript[0]?.content).toBe(CERTIFICATE_ASK);
-    expect(chatCaseContext(chatCases[0]).chat.items.filter((i) => i.kind === "gap").map((i) => [i.key, i.ladder])).toEqual([["arduino", true], ["english", true]]);
-    const own = await run(ctx);
-    expect(own).toMatchObject({ questionKey: "wrap_up", followUpReason: null });
-    expect(chatCaseFailures(c, own!)).toEqual([]);
-    // a model that climbs the ladder all the same: the candidate is still asked nothing "similar" (the code moves on and
-    // keeps the "No"), and the case says what the model did
-    expect(chatCaseFailures(c, { ...turnBase, reading: "not_done", followUpReason: "the analog", messageToCandidate: "Not done that exactly? Tell me about something similar from your own work." })).toEqual([expect.stringMatching(/^the model kept asking after a plain "No" about a certificate: /)]);
-    expect(chatCaseFailures(c, { ...turnBase, reading: "vague", followUpReason: "nothing specific yet", messageToCandidate: 'You said "No".\n\nCould you tell me about one specific time?' })).toEqual([expect.stringMatching(/^the model kept asking after a plain "No" about a certificate: /)]);
-  });
-
   // What the form settled is the plan's to leave out, in code; the model is not told what the form asked.
   it("what the form settled is left out of the plan by the app's own rules, and the case fails a model that asks about it all the same", async () => {
     const c = chatCases.find((x) => x.id === "form_answer_not_asked_again")!;
     // the reading the plan is built from, as the app's rules leave it: the two skills shown on the resume's own lines, and
-    // the certificate not known on their "No" to the form's question (the licence rule: a lapsed one is not current either)
+    // the certificate settled by their "No" to the form's question, which names it (`mustHaveKey`, 1 December 2026)
     expect(chatCaseReading(c).requirementFindings).toEqual([
       { requirementKey: "arduino", met: "yes", evidence: { source: "resume", quote: "Built and wired Arduino line-following robots for a school club" } },
       { requirementKey: "english", met: "yes", evidence: { source: "resume", quote: "Taught weekly technical workshops in English to first-year students" } },
-      { requirementKey: "first_aid", met: "unknown", evidence: { source: "application", quote: "Do you hold a current first-aid certificate? No." } },
+      { requirementKey: "first_aid", met: "no", evidence: { source: "application", quote: "Do you hold a current first-aid certificate? No." } },
     ]);
-    // so the plan is the job's own questions and nothing else; without the form's answers the same reading keeps the certificate
+    // so the plan is the job's own questions and nothing else; without the form's link the same reading keeps the certificate
     expect(chatCaseProgress(c).chat?.items.map((i) => i.key)).toEqual(["wq_explain", "wq_room", "wq_transport"]);
     expect(chatPlanFor(CHAT_PACKET, chatCaseReading(c), "2026-10-15T10:00:00.000Z").items.map((i) => i.key)).toEqual(["wq_explain", "wq_room", "wq_transport", "first_aid"]);
     // the model is given the job's must-haves, the certificate among them, and nothing of the form

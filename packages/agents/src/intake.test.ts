@@ -291,10 +291,13 @@ describe("the facts after a turn", () => {
     expect(mergeFacts(facts(), next, [said("Software engineer in Irvine, CA")]).locationText).toBe("Irvine, CA");
   });
 
-  it("keeps the work arrangement only when the owner typed one: asked, never assumed", () => {
+  // 1 December 2026: a pasted ad that said "On-site position" was asked "on site, hybrid or remote?" all the same. The
+  // ad is the owner's own words: an arrangement it names is not asked about again.
+  it("keeps the work arrangement only when the owner's own words name one, typed or in the ad they pasted: asked, never assumed", () => {
     const next = facts({ remotePolicy: "onsite" });
     expect(mergeFacts(facts(), next, [said(OWNERS_SENTENCE)]).remotePolicy).toBeUndefined();
-    expect(mergeFacts(facts(), next, [said("Remote is fine. Apply today.", "pasted_ad")]).remotePolicy).toBeUndefined();
+    expect(mergeFacts(facts(), next, [said("Busy family practice. Apply today.", "pasted_ad")]).remotePolicy).toBeUndefined();
+    expect(mergeFacts(facts(), next, [said("Busy family practice seeking a Medical Assistant. On-site position.", "pasted_ad")]).remotePolicy).toBe("onsite");
     expect(mergeFacts(facts(), next, [said("It is on site.")]).remotePolicy).toBe("onsite");
     expect(mergeFacts(facts(), facts({ remotePolicy: "sometimes" }), [said("It is on site sometimes.")]).remotePolicy).toBeUndefined();
   });
@@ -325,7 +328,8 @@ describe("the facts after a turn", () => {
   it("still asks, never assumes: an arrangement nobody typed is not taken, in whatever words the assistant wrote it, and one the owner gave is not lost", () => {
     expect(mergeFacts(facts(), facts({ remotePolicy: "On site" }), [said(OWNERS_SENTENCE)]).remotePolicy).toBeUndefined();
     expect(mergeFacts(facts(), facts({ remotePolicy: "On site" }), [said("A dental assistant for our Tustin office, full time")]).remotePolicy).toBeUndefined();
-    expect(mergeFacts(facts(), facts({ remotePolicy: "Work from home" }), [said("Work from home. Apply today.", "pasted_ad")]).remotePolicy).toBeUndefined();
+    expect(mergeFacts(facts(), facts({ remotePolicy: "Work from home" }), [said("A front desk role. Apply today.", "pasted_ad")]).remotePolicy).toBeUndefined();
+    expect(mergeFacts(facts(), facts({ remotePolicy: "Work from home" }), [said("Work from home. Apply today.", "pasted_ad")]).remotePolicy).toBe("remote");
     expect(mergeFacts(facts(), facts({ remotePolicy: "Remote" }), [said("On site, hybrid or remote: Remote", "answers")]).remotePolicy).toBeUndefined();
     // answered on a card, then repeated by the assistant in its own words on a later turn: kept as it was
     expect(mergeFacts(facts({ remotePolicy: "hybrid" }), facts({ remotePolicy: "Hybrid" }), [said("Remote days are Monday and Friday.")]).remotePolicy).toBe("hybrid");

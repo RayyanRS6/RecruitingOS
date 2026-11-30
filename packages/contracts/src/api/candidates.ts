@@ -124,10 +124,11 @@ export type CandidatePanel = {
   /** When the decision email left (ISO); null until it has. */
   toldAt: string | null;
   cv: CandidateDocument | null;
-  /** The CV score with its breakdown: every requirement of the job, its finding and the quote. */
+  /**
+   * The CV score with its breakdown: every requirement of the job, its finding and the quote. It is the CV reading's
+   * whole say: the reading writes no words of its own (no summary, no strengths, no open questions).
+   */
   cvScore: CvScore;
-  /** The CV reading's words; null until the CV was read. */
-  cvReview: AiReview | null;
   /** The screening questions with their answers, in the form's order; a "No" is flagged. */
   screeningAnswers: FormAnswerView[];
   aiInterview: AiInterviewPanel | null;
