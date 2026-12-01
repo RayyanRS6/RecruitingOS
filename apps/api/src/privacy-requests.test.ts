@@ -234,9 +234,11 @@ describe("candidate privacy requests", () => {
     for (const a of readingsAfter) {
       const was = readingsBefore.find((b) => b.id === a.id)!;
       expect(JSON.stringify(a.result)).not.toMatch(words);
-      expect(a.result.summary).toBe("[removed at the candidate's request]");
-      expect(a.result.strengths).toEqual([]);
-      expect(a.result.concerns).toEqual([]);
+      // a reading's own words, where it has any (the AI interview's scorecard; the resume reading writes none since 1 December 2026)
+      const own = a.result as { summary?: string; strengths?: unknown[]; concerns?: unknown[] };
+      if (own.summary !== undefined) expect(own.summary).toBe("[removed at the candidate's request]");
+      expect(own.strengths ?? []).toEqual([]);
+      expect(own.concerns ?? []).toEqual([]);
       expect(JSON.stringify(a.result)).not.toContain("\"quote\"");
       expect({ kind: a.kind, packetVersion: a.packetVersion, aiRunId: a.aiRunId }).toEqual({ kind: was.kind, packetVersion: was.packetVersion, aiRunId: was.aiRunId });
       expect(found(a.result)).toEqual(found(was.result));

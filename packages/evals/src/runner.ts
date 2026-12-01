@@ -3,10 +3,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FakeProvider, companyAboutPrompt, createRuntime, intakeCompilePrompt, resumeExtractPrompt, runPrompt, screenAssessPrompt, screenTurnPrompt, triageAssessPrompt, type AiRuntime } from "@ros/ai";
 import {
-  INTAKE_COMPILE_MAX_TOKENS, SCORECARD_READINGS, SCORING_VIEW_VERSION, TRIAGE_READINGS, chatPacket, credentialMustHaves, finalizePacket, hasPlaceholder, readingsOutcome, registerFakeHandlers, scorecardOutcome, scorecardReadings,
+  INTAKE_COMPILE_MAX_TOKENS, SCORECARD_READINGS, SCORING_VIEW_VERSION, TRIAGE_READINGS, chatPacket, finalizePacket, hasPlaceholder, readingsOutcome, registerFakeHandlers, scorecardOutcome, scorecardReadings,
   unfairQuestion, verifyQuotes, type ScoringIdentity,
 } from "@ros/agents";
-import { importanceOf, skillsInScore, type EvidenceAssessment, type ResumeExtraction, type RolePacket, type ScreenAssessment } from "@ros/contracts";
+import { importanceOf, mustHavesOnTheForm, skillsInScore, type EvidenceAssessment, type ResumeExtraction, type RolePacket, type ScreenAssessment } from "@ros/contracts";
 import { createDb, migrate } from "@ros/db";
 import { runChatSuite, shownAfterAnUnfairFollowUp } from "./chat-suite";
 import { runConversationSuite } from "./conversation-suite";
@@ -109,7 +109,7 @@ async function main() {
   const goldenPacket = (): Promise<RolePacket> => {
     golden ??= (async () => {
       const c: IntakeCase = { id: "golden_rdh", provenance: "synthetic", vertical: "dental", ownerMessages: ["I need a dental hygienist in Irvine."] };
-      const { ctx } = intakeContextOf(c, RDH_FACTS, [{ role: "owner", content: c.ownerMessages[0], at: new Date().toISOString() }]);
+      const { ctx } = intakeContextOf(RDH_FACTS, [{ role: "owner", content: c.ownerMessages[0], at: new Date().toISOString() }]);
       const r = await runPrompt(q, rt, intakeCompilePrompt, ctx, { companyId: null, inputRef: { eval: "golden_packet" }, maxTokens: INTAKE_COMPILE_MAX_TOKENS });
       if (!r.ok) throw new Error(`golden packet failed: ${r.error}`);
       return finalizePacket(r.output, ctx, { sessionId: "eval", aiRunId: r.runId });
@@ -165,9 +165,9 @@ async function main() {
       mustHaves: job.requirements.mustHaves.map((m) => ({ key: m.key, text: clipText(m.text) })),
       skills: skillsInScore(job).map((c) => ({ key: c.key, name: c.name, definition: clipText(c.definition), importance: importanceOf(c), indicators: c.indicators.map((x) => clipText(x)) })),
     });
-    /** What a failing edge case needs to be diagnosed: each reading's findings, concerns and summary as the model wrote them, and the reading the team sees. */
+    /** What a failing edge case needs to be diagnosed: each reading's findings and skill notes as the model wrote them, and the reading the team sees. */
     const edgeRecord = (a: Assessed): { notes: string[]; diagnostics: CaseDiagnostics } => {
-      const words = (r: EvidenceAssessment) => `concerns: ${r.concerns.map((c) => clipText(c.claim, 120)).join("; ") || "none"} | summary: ${clipText(r.summary, 200)}`;
+      const words = (r: EvidenceAssessment) => `notes: ${r.competencyFindings.flatMap((c) => (c.note ? [clipText(c.note, 120)] : [])).join("; ") || "none"}`;
       return {
         notes: [
           ...a.calls.map((r, i) => (r.ok ? `${findingsOf(`reading ${i + 1}`, r.output)} | ${words(r.output)}` : `reading ${i + 1}: none (${r.reason}: ${clipText(r.error, 200)})`)),
@@ -241,10 +241,10 @@ async function main() {
     }
     record("triage.consistency", steady);
 
-    // Licence readings: a credential is "no" only when the candidate says plainly they do not hold it; lapsed, expired,
-    // pending or in training is "unknown". Each CV is read as the app reads it (three readings and their middle
-    // answer), twice, and both must give the expected finding.
-    const credentials = credentialMustHaves(DENTAL_JOB);
+    // Licence readings: the form's answer about the licence settles it, whatever the resume says ("Yes" shown, "No" not
+    // met). Each CV is read as the app reads it (three readings, their middle answer, then the form), twice, and both
+    // must give the expected finding.
+    const credentials = mustHavesOnTheForm(DENTAL_JOB.formQuestions);
     const licence: CaseResult[] = [];
     for (const c of credentialCases) {
       const job = c.job;
@@ -258,20 +258,20 @@ async function main() {
         else {
           reads.push(r.output);
           notes.push(findingsOf(`reading ${i}`, r.output, job));
-          f.push(...credentialFailures(r.output, credentialMustHaves(job), c.expect).map((x) => `reading ${i}: ${x}`));
+          f.push(...credentialFailures(r.output, mustHavesOnTheForm(job.formQuestions), c.expect).map((x) => `reading ${i}: ${x}`));
         }
         notes.push(...callNotes(i, a.calls, job));
       }
       if (reads.length > 1) f.push(...consistencyDifferences(reads, job));
       licence.push({ id: c.id, pass: f.length === 0, failures: f, notes, ...(f.length ? { diagnostics: { role: jobRole(job) } } : {}) });
     }
-    // Readings that disagree, scripted (no model call): the finding the team sees rests on the candidate's words, so it
-    // is the same whatever each reading said and whichever part of the licence line it quoted.
+    // Readings that disagree, scripted (no model call): the finding the team sees is the candidate's answer on the form,
+    // so it is the same whatever each reading said and whichever part of the licence line it quoted.
     const asIs = { restore: (s: string) => s };
     for (const c of scriptedCredentialCases) {
       const scripted = c.readings.map((r, i) => ({ ok: true as const, output: scriptedReading([...credentials], r), runId: `${c.id}_${i + 1}`, model: "scripted" }));
       // against the hand-written dental job, like the model cases above: no case of this suite rests on the run's job
-      const r = readingsOutcome(scripted, asIs, { resumeText: c.resume, formAnswers: {}, packet: DENTAL_JOB });
+      const r = readingsOutcome(scripted, asIs, { resumeText: c.resume, formAnswers: formAnswersFor(DENTAL_JOB, { licenceHeld: c.formHeld }), packet: DENTAL_JOB });
       const f = r.ok ? credentialFailures(r.output, credentials, c.expect) : [r.error];
       licence.push({ id: `scripted_${c.id}`, pass: f.length === 0, failures: f, ...(r.ok ? { notes: [findingsOf("combined", r.output, DENTAL_JOB)] } : {}) });
     }
@@ -344,9 +344,8 @@ async function main() {
   type ScoredChat = Awaited<ReturnType<typeof scoreChat>>;
 
   /**
-   * What a failing scorecard case needs to be diagnosed (synthetic data): the chat, the questions the scorecard reads
-   * (a must-have's own words decide how the licence rule reads its answer), each reading's finding for each question as
-   * the model wrote it and after the code's checks, and what was shown.
+   * What a failing scorecard case needs to be diagnosed (synthetic data): the chat, the questions the scorecard reads,
+   * each reading's finding for each question as the model wrote it and after the code's checks, and what was shown.
    */
   const questionsOf = (a: Pick<ScreenAssessment, "questionFindings">) => a.questionFindings.map((x) => `${x.questionKey}=${x.meetsModelAnswer}${x.evidence?.quote ? ` ("${clipText(x.evidence.quote, 80)}")` : ""}`).join("; ") || "none written";
   const scorecardNotes = (interview: EvalInterview, chat: ScoredChat): string[] => [
@@ -374,7 +373,7 @@ async function main() {
     };
   };
 
-  // The scorecard: one finding for every question asked, a skip not known, the licence rule, and only the candidate's
+  // The scorecard: one finding for every question asked, a skip not known, and only the candidate's
   // own words quoted. `expect` reads the model's own first reading; `expectShown` what the team sees. And no reading
   // gives a verdict on the person in its own words (`verdictWords`, as for the resume reading), in any case.
   if (runs("screen.assess")) {

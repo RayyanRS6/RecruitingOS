@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_WRAP_KEY, CHAT_WRAP_QUESTION, type EvidenceAssessment, type RolePacket, type ScreenAssessment, type ScreeningQuestion, type ScreenProgress, type ScreenTranscriptEntry, type ScreenTurn } from "@ros/contracts";
+import { CHAT_WRAP_KEY, CHAT_WRAP_QUESTION, mustHavesOnTheForm, type EvidenceAssessment, type RolePacket, type ScreenAssessment, type ScreeningQuestion, type ScreenProgress, type ScreenTranscriptEntry, type ScreenTurn } from "@ros/contracts";
 import type { RunOutcome } from "@ros/ai";
 import { chatCounter, tapFormatFor } from "@ros/core";
 import { SAMPLE_QUESTIONS } from "./fixtures/sample-questions";
 import { unfairQuestion } from "./fair-question";
 import {
   CHAT_CALM_LINE, CHAT_LADDER_QUESTION, EMPTY_SCREEN_PROGRESS, PERSON_OFFER, SCORECARD_READINGS, WITHDRAW_CONFIRM_KEY, advanceProgress, askedQuestions, asksByRequest, candidateWordsOf, chatClosingMessage, chatCodeLead, chatGaps, chatNextLine, chatOpening, chatPacket, chatPlanFor, chatPromptOf, currentTapFormat, enforceChatTurn, formAnswersSent, gapQuestion,
-  nextQuestion, onlyQuestions, redactProtected, reviewItems, saidByCandidate, scorecardOutcome, scorecardReadings, screenCommand, screenIntro, tapWords, withdrawPending, yesNoFormAnswers,
+  nextQuestion, onlyQuestions, redactProtected, reviewItems, saidByCandidate, scorecardOutcome, scorecardReadings, screenCommand, screenIntro, tapWords, withdrawPending,
 } from "./screening";
-import { namesCredential } from "./triage";
 
 /**
  * The AI interview's rules in code: what the chat asks and in which order, what each turn of the model is held to, what
@@ -40,13 +39,12 @@ describe("what an AI interview asks", () => {
     expect(asked.map((q) => q.key)).toEqual(["license", "experience", "pay", "mh_perio", "mh_xray", "mh_dentrix", "mh_nitrous", CHAT_WRAP_KEY]);
     expect(asked[3].question).toBe(gapQuestion("Periodontal charting"));
     expect(asked[3].question).toBe("This is one of the things the job needs: Periodontal charting. What can you tell me about it from your own work?");
-    // a licence, certificate, permit or registration is held or it is not: a plain yes or no, never "from your own work"
+    // every must-have the chat holds is asked from their own work, a licence's too (1 December 2026): the yes/no
+    // must-haves are the application form's to ask, once (`mustHavesOnTheForm`), and nothing reads a must-have's words
     const unread = chatPacket(hygienist, { chat: chatPlanFor(hygienist, null, startedAt) }).screening.questions;
-    expect(unread.find((q) => q.key === "mh_license")?.question).toBe("This is one of the things the job needs: Active CA RDH license. Do you have it?");
+    expect(unread.find((q) => q.key === "mh_license")?.question).toBe("This is one of the things the job needs: Active CA RDH license. What can you tell me about it from your own work?");
     expect(unread.find((q) => q.key === "mh_perio")?.question).toBe(asked[3].question);
-    expect(gapQuestion("Local anesthesia permit.")).toBe("This is one of the things the job needs: Local anesthesia permit. Do you have it?");
-    expect(gapQuestion("Radiography certificate")).toBe("This is one of the things the job needs: Radiography certificate. Do you have it?");
-    expect(gapQuestion("Registration with the state dental board")).toBe("This is one of the things the job needs: Registration with the state dental board. Do you have it?");
+    expect(gapQuestion("Local anesthesia permit.")).toBe("This is one of the things the job needs: Local anesthesia permit. What can you tell me about it from your own work?");
     // the team's private note of a good answer goes to the models with its question, never into the question
     expect(asked[1]).toMatchObject({ question: "Tell me about your most recent work.", modelAnswer: "names the practice and what they did day to day" });
     expect(asked.at(-1)!.question).toBe(CHAT_WRAP_QUESTION);
@@ -55,70 +53,33 @@ describe("what an AI interview asks", () => {
     expect(chatPacket(hygienist, EMPTY_SCREEN_PROGRESS)).toBe(hygienist);
   });
 
-  // The code check of 25 November 2026: the plan read only whether the stored reading found a must-have shown, so
-  // someone who had answered "No" on the form to the question about a licence was asked about that licence again.
-  it("does not ask again about a must-have the candidate answered 'no' about on the application form, where the stored reading rests on that answer, and only there", () => {
-    const LICENCE_NO = "Do you hold an active CA RDH license? No.";
-    const SUSPENDED_NO = "Has your RDH license ever been suspended? No.";
-    const CHARTING_NO = "Do you have experience of periodontal charting? No.";
-    const form = [LICENCE_NO, "Can you take digital x-rays? Yes.", SUSPENDED_NO, CHARTING_NO];
+  // 1 December 2026, the owner's "ask each thing once": on the live site the form asked "Do you have a current Oregon food
+  // handler card?" and the AI interview asked about the card again. A must-have the form asks about (`mustHaveKey`) is
+  // never in the chat's plan, whatever the answer and whatever the reading says; nothing is guessed from words.
+  it("never asks about a must-have the application form asks about, and only those", () => {
     const others = ["mh_perio", "mh_xray", "mh_dentrix", "mh_nitrous", "mh_permit"];
-    const found = (met: string, evidence?: unknown, requirementKey = "mh_license") => readingOf([], [{ requirementKey, met, ...(evidence ? { evidence } : {}) }]);
-    // not met on their own "no" to the form's question: the chat does not ask about the licence again
-    const answeredNo = found("no", { source: "application", quote: LICENCE_NO });
-    expect(chatGaps(hygienist, answeredNo, form)).toEqual(others);
-    expect(chatPlanFor(hygienist, answeredNo, startedAt, form).items.filter((i) => i.kind === "gap").map((i) => i.key)).toEqual(others.slice(0, 4));
-    // spacing and case aside, and a quote of part of their answer's line
-    expect(chatGaps(hygienist, found("no", { source: "application", quote: "do you hold an  active CA RDH license? no." }), form)).toEqual(others);
-    expect(chatGaps(hygienist, found("no", { source: "application", quote: "active CA RDH license? No." }), form)).toEqual(others);
-    // "No" to holding an *active* licence is stored as not known (a lapsed one is not active either: the licence rule),
-    // and that is how a job's own form mostly asks. The form asked what the chat would ask, and they answered it: the
-    // chat does not ask again (the live site, 25 November 2026: it stayed in the plan, and the counter counted it)
-    const notKnown = found("unknown", { source: "application", quote: LICENCE_NO });
-    expect(chatGaps(hygienist, notKnown, form)).toEqual(others);
-    expect(chatGaps(hygienist, found("unknown", { source: "application", quote: "active CA RDH license? No." }), form)).toEqual(others);
-    expect(chatPlanFor(hygienist, notKnown, startedAt, form).items.map((i) => i.key)).not.toContain("mh_license");
-    // a "yes" on their own answer is shown, and was never asked about
-    expect(chatGaps(hygienist, found("yes", { source: "application", quote: "Can you take digital x-rays? Yes." }), form)).toEqual(others);
-    // without the form's answers nothing links the two, and the plan is as it was
-    expect(chatGaps(hygienist, answeredNo)).toEqual(["mh_license", ...others]);
-    expect(chatGaps(hygienist, notKnown)).toEqual(["mh_license", ...others]);
-    expect(chatPlanFor(hygienist, answeredNo, startedAt).items.map((i) => i.key)).toContain("mh_license");
-    // still asked about wherever that link is not certain
-    const uncertain: Array<[string, Pick<EvidenceAssessment, "requirementFindings">]> = [
-      ["the same words quoted from the resume", found("no", { source: "resume", quote: LICENCE_NO })],
-      ["not known on the same words quoted from the resume", found("unknown", { source: "resume", quote: LICENCE_NO })],
-      ["not known on a 'no' that is not about holding it", found("unknown", { source: "application", quote: SUSPENDED_NO })],
-      ["not known on a 'yes' to another question", found("unknown", { source: "application", quote: "Can you take digital x-rays? Yes." })],
-      ["their answer covers part of it", found("partially", { source: "application", quote: LICENCE_NO })],
-      ["the quote did not pass the check", found("no", { source: "application", unquoted: true })],
-      ["not known, and the quote did not pass the check", found("unknown", { source: "application", unquoted: true })],
-      ["the quote is in no answer of the form", found("no", { source: "application", quote: "Do you hold a Nevada RDH license? No." })],
-      ["not known, and the quote is in no answer of the form", found("unknown", { source: "application", quote: "Do you hold a Nevada RDH license? No." })],
-      ["the reading says nothing about it", readingOf([])],
-    ];
-    for (const [why, reading] of uncertain) expect(chatGaps(hygienist, reading, form), why).toEqual(["mh_license", ...others]);
-    // not known on their "yes" to holding it (the reading did not take it as shown) is still asked about
-    expect(chatGaps(hygienist, found("unknown", { source: "application", quote: "Do you hold an active CA RDH license? Yes." }), ["Do you hold an active CA RDH license? Yes."])).toEqual(["mh_license", ...others]);
-    // only a licence, certificate, permit or registration is held or not: not known on a "no" about a skill keeps its question
-    expect(chatGaps(hygienist, found("unknown", { source: "application", quote: CHARTING_NO }, "mh_perio"), form)).toEqual(["mh_license", ...others]);
-    expect(chatGaps(hygienist, found("no", { source: "application", quote: CHARTING_NO }, "mh_perio"), form)).toEqual(["mh_license", ...others.slice(1)]);
-    // nothing is guessed from words: a must-have worded like a question of the form is asked about all the same
-    expect(chatGaps(hygienist, readingOf([]), form)).toContain("mh_xray");
-    // only a yes or a no counts: a choice or a number is not among the form's answers the plan reads, nor a question left unanswered
+    const onTheForm = mustHavesOnTheForm([
+      { kind: "yes_no", key: "fq_license", question: "Do you hold an active CA RDH license?", required: true, mustHaveKey: "mh_license" },
+      { kind: "yes_no", key: "fq_saturdays", question: "Can you work Saturdays?", required: false },
+    ]);
+    expect(onTheForm).toEqual(new Set(["mh_license"]));
+    const said = readingOf([], [{ requirementKey: "mh_license", met: "no", evidence: { source: "application", quote: "Do you hold an active CA RDH license? No." } }]);
+    for (const reading of [readingOf([]), said, readingOf([], [{ requirementKey: "mh_license", met: "unknown" }]), null]) expect(chatGaps(hygienist, reading, onTheForm)).toEqual(others);
+    expect(chatPlanFor(hygienist, said, startedAt, onTheForm).items.map((i) => i.key)).not.toContain("mh_license");
+    // without the form's link it is asked about as before; a question merely worded like a must-have links nothing
+    expect(chatGaps(hygienist, said)).toEqual(["mh_license", ...others]);
+    expect(chatGaps(hygienist, readingOf([]), mustHavesOnTheForm([{ kind: "yes_no", key: "fq_xray", question: "Can you take digital x-rays?", required: true }]))).toContain("mh_xray");
+    // "Check your answers" lists every answer they sent with the form, in the form's order, each as its sentence; the
+    // chat's model is given none of them
     const applied = { formQuestions: [
       { kind: "yes_no", key: "fq_license", question: "Do you hold an active CA RDH license?", required: true },
       { kind: "number", key: "fq_years", question: "How many years have you charted?", unit: "years", required: true },
       { kind: "choice", key: "fq_software", question: "Which software do you chart in?", options: ["Dentrix", "Eaglesoft"], required: true },
       { kind: "yes_no", key: "fq_saturdays", question: "Can you work Saturdays?", required: false },
     ] } as unknown as Pick<RolePacket, "formQuestions">;
-    expect(yesNoFormAnswers(applied, { answers: { form: { fq_license: "no", fq_years: "1", fq_software: "Eaglesoft" } } } as never)).toEqual([LICENCE_NO]);
-    // "Check your answers" lists every answer they sent with the form, in the form's order, each as its sentence; the
-    // chat's model is given none of them
-    expect(formAnswersSent(applied, { answers: { form: { fq_license: "no", fq_years: "1", fq_software: "Eaglesoft" } } } as never)).toEqual([LICENCE_NO, "How many years have you charted? 1 years.", "Which software do you chart in? Eaglesoft."]);
+    expect(formAnswersSent(applied, { answers: { form: { fq_license: "no", fq_years: "1", fq_software: "Eaglesoft" } } } as never)).toEqual(["Do you hold an active CA RDH license? No.", "How many years have you charted? 1 years.", "Which software do you chart in? Eaglesoft."]);
     expect(formAnswersSent(applied, { answers: null } as never)).toEqual([]);
   });
-
   it("a skipped question is never asked again, and counts toward the end of the questions", () => {
     const progress: ScreenProgress = { ...EMPTY_SCREEN_PROGRESS, askedKeys: ["license", "experience"], currentQuestionKey: "experience", declined: ["license"] };
     expect(nextQuestion(hygienist, progress, { experience: "Eight patients a day." })?.key).toBe("pay");
@@ -227,7 +188,9 @@ describe("the scorecard rests only on what the candidate sent", () => {
     for (const f of [...out.questionFindings, ...said(true).questionFindings]) expect(f).not.toHaveProperty("answered");
   });
 
-  it("holds a question about a licence the job needs to the licence rule, whatever the model answered", () => {
+  // Since 1 December 2026 no rule reads what kind of must-have a question is about: a licence, a card and a skill are
+  // read alike, by the model's answer and the quote check (the form asks a licence, once, and settles it).
+  it("reads a question about a must-have as any other, whatever the must-have's words", () => {
     const meets = (answer: string, model: string, quote = answer) => {
       const chat = {
         progress: { ...EMPTY_SCREEN_PROGRESS, chat: chatPlanFor(hygienist, readingOf(["mh_perio", "mh_xray", "mh_dentrix", "mh_nitrous", "mh_permit"]), startedAt), askedKeys: ["license", "experience", "pay", "mh_license"] } as ScreenProgress,
@@ -238,16 +201,12 @@ describe("the scorecard rests only on what the candidate sent", () => {
       expect(about.at(-1)).toEqual({ key: "mh_license", question: gapQuestion("Active CA RDH license"), mustHave: "Active CA RDH license", skipped: false });
       return scorecardOutcome(card([finding("mh_license", model, quote)]), view, chat, about).questionFindings.at(-1)?.meetsModelAnswer;
     };
-    // lapsed, expired or pending is not known: never met, partly met or not met
-    for (const model of ["yes", "partially", "no", "unknown"]) expect(meets("My RDH license lapsed last year and I have not renewed it yet.", model), model).toBe("unknown");
-    // said plainly, it is not met, also when the model read it otherwise or quoted only part of their sentence
-    expect(meets("I do not hold a California RDH license.", "unknown")).toBe("no");
-    expect(meets("I do not hold a California RDH license.", "yes", "a California RDH license")).toBe("no");
-    // a "no" their words do not say plainly is not known, and one they hold stands as read
-    expect(meets("My license is from Nevada and I am moving next month.", "no")).toBe("unknown");
-    expect(meets("Yes, my RDH license is active in California.", "yes")).toBe("yes");
+    for (const model of ["yes", "partially", "no", "unknown"]) expect(meets("My RDH license lapsed last year and I have not renewed it yet.", model), model).toBe(model);
+    expect(meets("I do not hold a California RDH license.", "no")).toBe("no");
+    // the quote check still holds: a "yes" on words they never said is partly, a "no" on them is not known
+    expect(meets("Yes, my RDH license is active in California.", "yes", "I hold three licences")).toBe("partially");
+    expect(meets("I do not hold a California RDH license.", "no", "I hold no licence anywhere")).toBe("unknown");
   });
-
   it("is read three times: the middle answer for each question; the first reading when fewer came back; an outage fails", () => {
     expect(SCORECARD_READINGS).toBe(3);
     const ok = (output: ScreenAssessment, runId: string) => ({ ok: true, output, runId }) as unknown as RunOutcome<ScreenAssessment>;
@@ -900,48 +859,21 @@ describe("what each turn of the chat is held to", () => {
     expect(chatCounter(p.chat)?.label).toBe("Question 3 of 4");
   });
 
-  // The code check of 25 November 2026: every must-have climbed the ladder, so someone who said they hold no licence was
-  // asked for "something similar from your own work" and then for "a small moment". A licence is held or it is not.
-  it("a must-have that names a licence is asked once and its answer taken: 'No' is the answer, with no analog and no smaller version; any other must-have keeps its ladder", () => {
+  // 1 December 2026: every must-have the chat holds is asked from their own work and keeps its ladder, whatever its words.
+  // A licence, a card or a certificate is the application form's to ask, once, and is never in the plan of a job whose
+  // form asks it (`mustHavesOnTheForm`).
+  it("asks every must-have it holds from their own work, with its ladder and no buttons, whatever its words", () => {
     const licensed = { ...role, requirements: { mustHaves: [{ key: "licence", text: "Active CA RDH license", rationale: "r" }, ...base.requirements.mustHaves], niceToHaves: [] } } as unknown as RolePacket;
     const onLicence = askingNow(planOf(licensed, ["licence", "english"]), "licence", ["licence"]);
     const pk = chatPacket(licensed, onLicence);
-    const LICENCE_ASK = "This is one of the things the job needs: Active CA RDH license. Do you have it?";
-    const ENGLISH_ASK = gapQuestion("Explaining technical ideas in English");
-    expect(pk.screening.questions.slice(0, 2).map((x) => x.question)).toEqual([LICENCE_ASK, ENGLISH_ASK]);
-    // the model is told which items have a ladder: the licence has none, the other must-have and an open question do
-    expect(chatPromptOf(pk, onLicence.chat!, "licence", facts.cv).items.map((i) => [i.key, i.ladder])).toEqual([["licence", false], ["english", true], ["wq_explain", true], ["wq_room", true]]);
-    // a model that climbs the ladder all the same: the code moves on, and "No" is recorded as the answer
-    const pressed = enforceChatTurn(turnOf({ reading: "not_done", followUpReason: "the analog", messageToCandidate: CHAT_LADDER_QUESTION.analog }), pk, onLicence, {}, { transcript: said("Q", "No"), latest: "No" });
-    expect(pressed.move).toEqual({ key: "licence", move: "covered" });
-    expect(pressed.turn).toMatchObject({ questionKey: "english", followUpReason: null, done: false, answerRecorded: { questionKey: "licence", answer: "No", complete: true } });
-    expect(pressed.turn.messageToCandidate).toBe(ENGLISH_ASK);
-    for (const smaller of [CHAT_LADDER_QUESTION.smaller, "Got it. Even a small moment?"]) {
-      const again = enforceChatTurn(turnOf({ reading: "not_done", followUpReason: "the smaller version", messageToCandidate: smaller }), pk, onLicence, {}, { transcript: said("Q", "I don't"), latest: "I don't" });
-      expect(again.move, smaller).toEqual({ key: "licence", move: "covered" });
-      expect(again.turn.messageToCandidate, smaller).not.toMatch(/similar|small moment/i);
-      expect(again.turn.answerRecorded, smaller).toEqual({ questionKey: "licence", answer: "I don't", complete: true });
-    }
-    // a model that takes the answer: its calm line stands, the next item is asked, and the "No" is on record
-    const taken = enforceChatTurn(turnOf({ reading: "not_done", questionKey: "english", messageToCandidate: `${CHAT_CALM_LINE}\n\n${ENGLISH_ASK}` }), pk, onLicence, {}, { transcript: said("Q", "No"), latest: "No" });
-    expect(taken.move).toEqual({ key: "licence", move: "covered" });
-    expect(taken.turn.answerRecorded).toEqual({ questionKey: "licence", answer: "No", complete: true });
-    expect(taken.turn.messageToCandidate).toBe(`${CHAT_CALM_LINE}\n\n${ENGLISH_ASK}`);
-    const next = advanceProgress(onLicence, taken.turn, taken.move);
-    expect(next.chat?.items.slice(0, 2).map((i) => [i.key, i.state, i.step])).toEqual([["licence", "covered", "direct"], ["english", "asking", "direct"]]);
-    // a bare "Yes" is its answer too: asked once, with no push for a specific time
-    const yes = enforceChatTurn(turnOf({ reading: "vague", followUpReason: "nothing specific yet", messageToCandidate: `You said yes.\n\n${CHAT_LADDER_QUESTION.push}` }), pk, onLicence, {}, { transcript: said("Q", "Yes"), latest: "Yes" });
-    expect(yes.move).toEqual({ key: "licence", move: "covered" });
-    expect(yes.turn).toMatchObject({ questionKey: "english", answerRecorded: { questionKey: "licence", answer: "Yes", complete: true } });
-    expect(yes.turn.messageToCandidate).toBe(`You said yes.\n\n${ENGLISH_ASK}`);
-    // the other must-have of the same job, which names no licence, still gets "something similar"
-    const onEnglish = askingNow(planOf(licensed, ["licence", "english"]), "english", ["licence", "english"]);
-    const open = enforceChatTurn(turnOf({ followUpReason: "ladder", messageToCandidate: "Understood." }), chatPacket(licensed, onEnglish), onEnglish, {}, { transcript: said("Q", "No"), latest: "No" });
-    expect(open.move).toEqual({ key: "english", move: "analog" });
+    expect(pk.screening.questions.slice(0, 2).map((x) => x.question)).toEqual([gapQuestion("Active CA RDH license"), gapQuestion("Explaining technical ideas in English")]);
+    expect(chatPromptOf(pk, onLicence.chat!, "licence", facts.cv).items.map((i) => [i.key, i.ladder])).toEqual([["licence", true], ["english", true], ["wq_explain", true], ["wq_room", true]]);
+    expect(currentTapFormat(pk, onLicence)).toBeNull();
+    const open = enforceChatTurn(turnOf({ followUpReason: "ladder", messageToCandidate: "Understood." }), pk, onLicence, {}, { transcript: said("Q", "No"), latest: "No" });
+    expect(open.move).toEqual({ key: "licence", move: "analog" });
     expect(open.turn.messageToCandidate).toBe(CHAT_LADDER_QUESTION.analog);
     expect(open.turn.answerRecorded).toBeNull();
   });
-
   it("records nothing while an item is still being asked, whatever a turn still carries in answerRecorded (Wave S9: the real model recorded a bare 'yes' on the push)", () => {
     const p = askingNow(start(["arduino", "english"]), "arduino", ["arduino"]);
     const push = enforceChatTurn(turnOf({ reading: "vague", followUpReason: "nothing specific yet", answerRecorded: { questionKey: "arduino", answer: "Yes", complete: false }, messageToCandidate: "You said yes.\n\nCould you tell me about one specific time?" }), chatPacket(role, p), p, {}, { transcript: said("Q", "Yes"), latest: "Yes" });
@@ -1079,7 +1011,7 @@ describe("what each turn of the chat is held to", () => {
     const certified = { ...role, requirements: { mustHaves: [{ key: "cpr", text: "Current CPR certificate", rationale: "r" }, ...base.requirements.mustHaves], niceToHaves: [] } } as unknown as RolePacket;
     const planned = (): ScreenProgress => ({ ...EMPTY_SCREEN_PROGRESS, chat: chatPlanFor(certified, readingOf(["arduino"]), at) });
     const ROOM = "Several kits fail at once in a class of twenty. How do you handle the room?";
-    const CPR_ASK = "This is one of the things the job needs: Current CPR certificate. Do you have it?";
+    const CPR_ASK = gapQuestion("Current CPR certificate");
     const PAPER = "I would get the class on a paper task and fix the kits one at a time.";
     const CLOSING = `Leah, ${CHAT_WRAP_QUESTION[0]!.toLowerCase()}${CHAT_WRAP_QUESTION.slice(1)}`;
 
@@ -1462,12 +1394,12 @@ describe("Yes and No in the AI interview only for a question asked as yes or no 
 });
 
 /**
- * 27 November 2026: the chat asked "… Do you have it?" about a licence the job needs and took "Yes" or "No" as the whole
- * answer, but the candidate had to type the word: the buttons went by a question's kind and opening words, and the chat's
- * own question about a must-have has neither. Every value here is what the app's rules produce: the plan
- * (`chatPlanFor`), the chat's questions (`chatPacket`, `gapQuestion`) and the test for a credential (`namesCredential`).
+ * The buttons a question of the chat offers (27 November 2026, then 1 December 2026). A yes-or-no question of the job's
+ * offers Yes and No, and the pay question its range; a must-have the chat asks about is asked from the person's own work
+ * and offers none. The chat's own yes-or-no question about a licence, with its two buttons, is gone: the application
+ * form asks a licence, a card or a certificate, once (`mustHavesOnTheForm`).
  */
-describe("Yes and No for the chat's own question about a licence, certificate, permit or registration the job needs (27 November 2026)", () => {
+describe("the buttons a question of the chat offers", () => {
   // the resume reading left three must-haves not shown: the licence, the charting and the permit
   const plan = chatPlanFor(hygienist, readingOf(["mh_xray", "mh_dentrix", "mh_nitrous"]), startedAt);
   const packet = chatPacket(hygienist, { chat: plan });
@@ -1476,64 +1408,37 @@ describe("Yes and No for the chat's own question about a licence, certificate, p
   const NO = { kind: "yes_no", choice: "no" } as const;
   const YES = { kind: "yes_no", choice: "yes" } as const;
 
-  it("while it is the chat's current item it offers the two buttons, as a yes-or-no question of the job's does; a must-have asked about from their own work offers none", () => {
+  it("offers the job's own yes-or-no and pay buttons, and none on a must-have, whatever its words", () => {
     expect(plan.items.map((i) => [i.key, i.kind])).toEqual([["license", "question"], ["experience", "question"], ["pay", "question"], ["mh_license", "gap"], ["mh_perio", "gap"], ["mh_permit", "gap"]]);
-    for (const [key, need] of [["mh_license", "Active CA RDH license"], ["mh_permit", "Local anesthesia permit"]] as const) {
-      expect(namesCredential(need), need).toBe(true);
+    for (const [key, need] of [["mh_license", "Active CA RDH license"], ["mh_perio", "Periodontal charting"], ["mh_permit", "Local anesthesia permit"]] as const) {
       expect(asked(key)).toBe(gapQuestion(need));
-      expect(asked(key)).toMatch(/\. Do you have it\?$/);
-      expect(currentTapFormat(packet, asking(key)), need).toEqual({ kind: "yes_no" });
-      // the same control as the job's own yes-or-no question
-      expect(currentTapFormat(packet, asking(key)), need).toEqual(currentTapFormat(packet, asking("license")));
+      expect(asked(key)).toMatch(/What can you tell me about it from your own work\?$/);
+      expect(currentTapFormat(packet, asking(key)), need).toBeNull();
+      // a tapped answer fits none of them: a "No" about a must-have never stands as its whole answer
+      expect(tapWords(packet, asking(key), NO), key).toBeNull();
+      expect(tapWords(packet, asking(key), YES), key).toBeNull();
     }
-    // asked about from their own work: typed, as it was
-    expect(namesCredential("Periodontal charting")).toBe(false);
-    expect(asked("mh_perio")).toBe(gapQuestion("Periodontal charting"));
-    expect(asked("mh_perio")).toMatch(/What can you tell me about it from your own work\?$/);
-    expect(currentTapFormat(packet, asking("mh_perio"))).toBeNull();
+    // every must-have the chat asks about has its ladder
+    expect(chatPromptOf(packet, plan, null, []).items.filter((i) => i.kind === "gap").map((i) => [i.key, i.ladder])).toEqual([["mh_license", true], ["mh_perio", true], ["mh_permit", true]]);
     // the job's own questions and the closing question, as they were
     expect(currentTapFormat(packet, asking("license"))).toEqual({ kind: "yes_no" });
+    expect(tapWords(packet, asking("license"), NO)).toBe("No");
     expect(currentTapFormat(packet, asking("experience"))).toBeNull();
     expect(currentTapFormat(packet, asking("pay"))).toEqual({ kind: "pay_range", basis: "hourly", currency: "USD" });
     expect(currentTapFormat(packet, asking(CHAT_WRAP_KEY))).toBeNull();
     expect(currentTapFormat(packet, { ...EMPTY_SCREEN_PROGRESS, chat: plan })).toBeNull();
-    // a must-have has the buttons exactly where it is asked as yes or no, and where "No" is its whole answer: where it
-    // has no ladder, as the model is told
-    const gaps = chatPromptOf(packet, plan, null, []).items.filter((i) => i.kind === "gap");
-    expect(gaps.map((i) => [i.key, i.ladder])).toEqual([["mh_license", false], ["mh_perio", true], ["mh_permit", false]]);
-    for (const i of gaps) {
-      expect(currentTapFormat(packet, asking(i.key)) !== null, i.key).toBe(/\. Do you have it\?$/.test(i.question));
-      expect(currentTapFormat(packet, asking(i.key)) !== null, i.key).toBe(!i.ladder);
-    }
   });
 
-  it("a tap on it is recorded as the candidate's own Yes or No, the words a tap on the job's yes-or-no question is recorded as; a tap fits no other must-have", () => {
-    for (const key of ["mh_license", "mh_permit"]) {
-      expect(tapWords(packet, asking(key), YES), key).toBe("Yes");
-      expect(tapWords(packet, asking(key), NO), key).toBe("No");
-      expect(tapWords(packet, asking(key), NO), key).toBe(tapWords(packet, asking("license"), NO));
-      // an answer of another shape does not fit it (a stale page, a forged post)
-      expect(tapWords(packet, asking(key), { kind: "pay_range", min: 50 }), key).toBeNull();
-    }
-    // a tapped "No" about a skill would stand as its answer, which a "No" about a skill never does: nothing is taken
-    expect(tapWords(packet, asking("mh_perio"), NO)).toBeNull();
-    expect(tapWords(packet, asking("mh_perio"), YES)).toBeNull();
-  });
-
-  it("check-your-answers offers for its answer the control a yes-or-no question of the job's gets, the one a change posted there is checked against", () => {
-    const screen = { answers: { license: "Yes", mh_license: "No", mh_perio: "Six points a tooth.", mh_permit: "Yes" }, progress: { ...EMPTY_SCREEN_PROGRESS, chat: plan, phase: "review" as const } };
+  it("check-your-answers offers each line the control its question offers, the one a change posted there is checked against", () => {
+    const screen = { answers: { license: "Yes", mh_license: "I have held it since 2019.", mh_perio: "Six points a tooth.", mh_permit: "Not yet." }, progress: { ...EMPTY_SCREEN_PROGRESS, chat: plan, phase: "review" as const } };
     const items = reviewItems(screen, hygienist);
     const tapOf = (key: string) => items.find((i) => i.key === key)!.tap;
-    expect(items.map((i) => [i.key, i.answer])).toEqual([["license", "Yes"], ["experience", null], ["pay", null], ["mh_license", "No"], ["mh_perio", "Six points a tooth."], ["mh_permit", "Yes"]]);
-    expect(tapOf("mh_license")).toEqual({ kind: "yes_no" });
-    expect(tapOf("mh_permit")).toEqual({ kind: "yes_no" });
-    expect(tapOf("mh_license")).toEqual(tapOf("license"));
-    expect(tapOf("mh_perio")).toBeNull();
-    expect(tapOf("experience")).toBeNull();
+    expect(items.map((i) => [i.key, i.answer])).toEqual([["license", "Yes"], ["experience", null], ["pay", null], ["mh_license", "I have held it since 2019."], ["mh_perio", "Six points a tooth."], ["mh_permit", "Not yet."]]);
+    expect(tapOf("license")).toEqual({ kind: "yes_no" });
+    for (const key of ["mh_license", "mh_perio", "mh_permit", "experience"]) expect(tapOf(key), key).toBeNull();
     expect(tapOf("pay")).toEqual({ kind: "pay_range", basis: "hourly", currency: "USD" });
     // a change posted from that page is checked as the question being changed: for every line, the control it was offered
     for (const i of items) expect(currentTapFormat(packet, { ...screen.progress, currentQuestionKey: i.key }), i.key).toEqual(i.tap);
-    expect(tapWords(packet, { ...screen.progress, currentQuestionKey: "mh_license" }, YES)).toBe("Yes");
     // the list is the same from the job's record and from the chat's own questions
     expect(reviewItems(screen, packet)).toEqual(items);
   });

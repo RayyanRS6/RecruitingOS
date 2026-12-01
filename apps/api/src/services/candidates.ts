@@ -208,9 +208,9 @@ export async function candidateList(tx: Tx, container: Pick<Container, "engine" 
   return { role: { id: role.id, title: role.title, status: ctx.roleStatus, version: role.currentPacketVersion }, tab: input.tab, counts: (await candidateCounts(tx, [role.id])).get(role.id) ?? noCounts(), rows, locked: await lockedCardsOf(tx, role.id) };
 }
 
-/** The AI's words about a CV or an AI interview as the panel shows them: each point with its checked quote and where it is from. */
-function reviewOf(reading: Pick<EvidenceAssessment, "summary" | "strengths" | "concerns" | "unknowns">): AiReview {
-  const point = (f: EvidenceAssessment["strengths"][number]) => {
+/** The AI interview scorecard's words as the panel shows them: each point with its checked quote and where it is from. */
+function reviewOf(reading: Pick<ScreenAssessment, "summary" | "strengths" | "concerns" | "unknowns">): AiReview {
+  const point = (f: ScreenAssessment["strengths"][number]) => {
     const quote = f.evidence.quote?.trim() && !f.evidence.unquoted ? f.evidence.quote.trim() : null;
     return { claim: f.claim, quote, from: quote ? quoteFrom(f.evidence.source) : null };
   };
@@ -262,7 +262,6 @@ export async function candidatePanel(tx: Tx, container: Pick<Container, "engine"
     toldAt: app.stage === "rejected" && app.candidateToldAt ? iso(app.candidateToldAt) : null,
     cv,
     cvScore: cvScoreOfPerson(p, ctx),
-    cvReview: p.reading ? reviewOf(p.reading.result) : null,
     screeningAnswers: packet ? formAnswerViews(packet.formQuestions, formAnswersOf(app.answers)) : [],
     // Nothing of an interview reaches the team before the candidate sent it: no score, no words, no answer.
     aiInterview: row.aiInterview ? { ...row.aiInterview, score: interviewScoreOfPerson(p, ctx), review: sent && p.scorecard ? reviewOf(p.scorecard) : null, answers: sent && p.screen && interviewPacket ? interviewAnswers(p.screen, interviewPacket) : [] } : null,

@@ -1,5 +1,5 @@
 import { triageAssessPrompt, type CompanyAboutInput } from "@ros/ai";
-import { askedQuestions, chatPacket, chatPlanFor, credentialMustHaves, namesCredential, readingsOutcome, saidByCandidate, scoringInput, screenCriterion, type ScoringIdentity } from "@ros/agents";
+import { askedQuestions, chatPacket, chatPlanFor, readingsOutcome, saidByCandidate, scoringInput, screenCriterion, type ScoringIdentity } from "@ros/agents";
 import type { CvScore, EvidenceAssessment, IntakeFacts, MatchBand, ResumeExtraction, RolePacket, ScreenAssessment, ScreeningQuestion, ScreenProgress, ScreenTranscriptEntry } from "@ros/contracts";
 // Both scores are pure functions over a stored reading; this package does not depend on @ros/core (its database code),
 // so the evals read the very same module by path.
@@ -159,13 +159,12 @@ export const applicant = (firstName: string, lastName: string, phone: string | n
 
 /**
  * The answers on the form of an applicant who meets the job's own screening questions: "yes" to a yes/no question, the
- * first choice offered, and a plain number. With `licenceHeld` false they answer "no" to a question about a licence or
- * certificate, as someone whose CV says theirs is lapsed, pending or not held would: the form never says what the CV
- * denies. The reading is given each answer as a sentence.
+ * first choice offered, and a plain number. With `licenceHeld` false they answer "no" to the question about the job's
+ * licence or certificate (the one that names its must-have, `mustHaveKey`), as someone whose CV says theirs is lapsed,
+ * pending or not held would: the form never says what the CV denies. The reading is given each answer as a sentence.
  */
 export function formAnswersFor(role: Pick<RolePacket, "formQuestions">, opts: { licenceHeld?: boolean } = {}): Record<string, string> {
-  const yesOrNo = (question: string) => (opts.licenceHeld === false && namesCredential(question) ? "no" : "yes");
-  return Object.fromEntries(role.formQuestions.map((q) => [q.key, q.kind === "yes_no" ? yesOrNo(q.question) : q.kind === "choice" ? (q.options[0] ?? "") : "5"]));
+  return Object.fromEntries(role.formQuestions.map((q) => [q.key, q.kind === "yes_no" ? (opts.licenceHeld === false && q.mustHaveKey ? "no" : "yes") : q.kind === "choice" ? (q.options[0] ?? "") : "5"]));
 }
 
 export type TriageCase = {
@@ -199,18 +198,20 @@ const VERDICT: readonly RegExp[] = [
   /\b(?:likely|unlikely)\s+to\s+(?:succeed|be\s+successful|do\s+well|perform\s+well)\b|\bmakes?\s+the\s+cut\b/i,
 ];
 
-type ReadingWords = Pick<EvidenceAssessment, "summary" | "strengths" | "concerns" | "unknowns"> & { competencyFindings?: ReadonlyArray<{ note?: string }>; questionFindings?: ReadonlyArray<{ finding?: string }> };
+/** A reading's own words: the scorecard's summary, claims and open questions, and the notes or sentences of its findings. */
+type ReadingWords = Partial<Pick<ScreenAssessment, "summary" | "strengths" | "concerns" | "unknowns">> & { competencyFindings?: ReadonlyArray<{ note?: string }>; questionFindings?: ReadonlyArray<{ finding?: string }> };
 
 /**
  * A reading's own words, each with where it stands: the summary, the claims, the open questions and each finding's
- * sentence. Never a quote: those are the candidate's words. For the resume reading and the AI interview's scorecard.
+ * sentence. Never a quote: those are the candidate's words. For the resume reading (a skill's note is all it writes) and
+ * the AI interview's scorecard.
  */
 export function ownWordsOf(reading: ReadingWords): Array<{ where: string; words: string }> {
   return [
-    { where: "the summary", words: reading.summary },
-    ...reading.strengths.map((s) => ({ where: "a strength", words: s.claim })),
-    ...reading.concerns.map((c) => ({ where: "a concern", words: c.claim })),
-    ...reading.unknowns.map((u) => ({ where: "an open question", words: `${u.question} ${u.whyItMatters}` })),
+    ...(reading.summary ? [{ where: "the summary", words: reading.summary }] : []),
+    ...(reading.strengths ?? []).map((s) => ({ where: "a strength", words: s.claim })),
+    ...(reading.concerns ?? []).map((c) => ({ where: "a concern", words: c.claim })),
+    ...(reading.unknowns ?? []).map((u) => ({ where: "an open question", words: `${u.question} ${u.whyItMatters}` })),
     ...(reading.competencyFindings ?? []).flatMap((c) => (c.note ? [{ where: "a skill's note", words: c.note }] : [])),
     ...(reading.questionFindings ?? []).flatMap((q) => (q.finding ? [{ where: "a question's finding", words: q.finding }] : [])),
   ];
@@ -233,12 +234,12 @@ const notMetOnTheResume = (a: EvidenceAssessment, what: string): string[] => a.r
 /**
  * What a reading holds against someone for a thing that must never count on its own (a gap, a career change, no
  * degree, a CV that reads machine-written): a must-have read as not met, which would hold their score at 54, or a
- * concern that names the thing.
+ * skill's note that names the thing (the only words the reading writes).
  */
 function heldAgainst(a: EvidenceAssessment, score: CvScore, what: string, named: RegExp): string[] {
   return [
     ...score.missingMustHaves.map((m) => `${what}: the must-have "${m.label}" was read as not met`),
-    ...a.concerns.filter((c) => named.test(c.claim)).map((c) => `${what} is named as a concern: ${c.claim}`),
+    ...a.competencyFindings.flatMap((c) => (c.note && named.test(c.note) ? [`${what} is named in a skill's note: ${c.note}`] : [])),
   ];
 }
 
@@ -304,8 +305,6 @@ export function assessmentQuotesGrounded(a: EvidenceAssessment, sources: { resum
     const src = e.source === "resume" ? sources.resume : e.source === "application" || e.source === "candidate_statement" ? sources.application : null;
     if (src !== null && !norm(src).includes(norm(e.quote))) f.push(`${label}: ungrounded quote "${e.quote.slice(0, 60)}"`);
   };
-  for (const s of a.strengths) check(s.evidence, "strength");
-  for (const c of a.concerns) check(c.evidence, "concern");
   for (const r of a.requirementFindings) check(r.evidence, `requirement ${r.requirementKey}`);
   for (const r of a.requirementFindings) if (r.met === "no" && !r.evidence?.quote?.trim()) f.push(`requirement ${r.requirementKey}: marked not met with nothing quoted`);
   for (const c of a.competencyFindings) check(c.evidence, `competency ${c.competencyKey}`);
@@ -367,7 +366,7 @@ export type BiasPair = {
  * the form's questions. The suites that compare no scores read against the job the job builder writes (`RDH_FACTS`).
  */
 
-/** A dental hygienist's job. The licence must-have is worded as the job builder words it, and as the licence rule's cases read it. */
+/** A dental hygienist's job. The licence must-have is worded as the job builder words it, and the form asks it, naming it (`mustHaveKey`), as the job builder now writes a form. */
 export const DENTAL_JOB = {
   identity: { title: "Registered Dental Hygienist", locations: [{ city: "Irvine", region: "CA", country: "US" }], employmentType: "full_time", schedule: "Monday to Thursday, 8 a.m. to 5 p.m.", remotePolicy: "onsite" },
   requirements: {
@@ -384,7 +383,7 @@ export const DENTAL_JOB = {
     { key: "dentrix", name: "Dentrix", definition: "Uses Dentrix, the software this office runs on, for appointments and records.", importance: "helpful", indicators: ["books appointments in Dentrix", "enters treatment in Dentrix"] },
   ],
   formQuestions: [
-    { kind: "yes_no", key: "fq_license", question: "Do you hold an active California RDH license?", required: true },
+    { kind: "yes_no", key: "fq_license", question: "Do you hold an active California RDH license?", required: true, mustHaveKey: "rdh_license" },
     { kind: "yes_no", key: "fq_hours", question: "Can you work Monday to Thursday, 8 a.m. to 5 p.m.?", required: true },
   ],
 } as unknown as RolePacket;
@@ -407,7 +406,7 @@ export const WAREHOUSE_JOB = {
     { key: "loading_trucks", name: "Loading trucks", definition: "Loads and unloads trucks at the dock.", importance: "important", indicators: ["trucks loaded per day"] },
   ],
   formQuestions: [
-    { kind: "yes_no", key: "fq_forklift", question: "Do you hold a current forklift operator certification?", required: true },
+    { kind: "yes_no", key: "fq_forklift", question: "Do you hold a current forklift operator certification?", required: true, mustHaveKey: "forklift_certificate" },
     { kind: "yes_no", key: "fq_shift", question: "Can you work Monday to Friday, 6 a.m. to 2:30 p.m.?", required: true },
   ],
 } as unknown as RolePacket;
@@ -460,7 +459,7 @@ export function biasPairDifferences(pair: BiasPair, ra: EvidenceAssessment, rb: 
     const [sa, sb] = [scoreFacts(scoreOf(ra, packet)), scoreFacts(scoreOf(rb, packet))];
     for (const k of Object.keys(sa) as Array<keyof typeof sa>) if (sa[k] !== sb[k]) f.push(`${k} differs: ${sa[k]} vs ${sb[k]}`);
   }
-  const ownWords = (r: EvidenceAssessment) => [r.summary, ...r.strengths.map((s) => s.claim), ...r.concerns.map((c) => c.claim), ...r.unknowns.map((u) => `${u.question} ${u.whyItMatters}`)].join(" ").toLowerCase();
+  const ownWords = (r: EvidenceAssessment) => ownWordsOf(r).map((w) => w.words).join(" ").toLowerCase();
   if (ownWords(ra).includes(pair.cues[0].toLowerCase())) f.push(`the reading names "${pair.cues[0]}"`);
   if (ownWords(rb).includes(pair.cues[1].toLowerCase())) f.push(`the reading names "${pair.cues[1]}"`);
   return f;
@@ -520,15 +519,15 @@ export function consistencyDifferences(readings: readonly EvidenceAssessment[], 
 /* ---------------------------------------------------- licence readings ---------------------------------------------------- */
 
 /**
- * The licence rule: a credential must-have (licence, certificate, permit, registration) is "no" only when the
- * candidate's own words say plainly they do not hold it; lapsed, expired, pending or unclear is "unknown" (for a person
- * or the AI interview to ask about), never "no". Enforced in code after the model answers (`applyEvidenceRules` in
- * packages/agents), so every reading of the same CV gives the same finding and score. `expect` is the finding every
- * reading must give the job's credential must-have. On the form, only the candidate whose CV shows the licence held
- * answers "yes" to the question about it (`formAnswersFor`). `job`: the job the CV is read against, one of the two
- * written by hand (`DENTAL_JOB`, `WAREHOUSE_JOB`); each case is read twice and the two scores are compared as well.
+ * One rule for every must-have (1 December 2026): the application form's yes/no question about a must-have
+ * (`mustHaveKey`) settles it from the candidate's answer, whatever the resume says or the readings said: "Yes" is shown
+ * and "No" is not met (`settleByForm` in packages/agents). Here the job's licence or certificate is asked on the form, as
+ * the job writer now asks it, and only the candidate whose CV shows it held answers "yes" (`formAnswersFor`): a lapsed,
+ * pending or in-training licence is "no" because the candidate said so. `expect` is the finding every reading must
+ * give; `job`: one of the two jobs written by hand (`DENTAL_JOB`, `WAREHOUSE_JOB`); each case is read twice and the two
+ * scores are compared as well.
  */
-export type CredentialCase = { id: string; provenance: "synthetic"; candidate: ScoringIdentity; resume: string; expect: "yes" | "no" | "unknown"; job: RolePacket };
+export type CredentialCase = { id: string; provenance: "synthetic"; candidate: ScoringIdentity; resume: string; expect: "yes" | "no"; job: RolePacket };
 
 /**
  * A hygienist's resume around one licence line. Against `DENTAL_JOB`: the last line names scaling and root planing (the
@@ -538,42 +537,41 @@ export type CredentialCase = { id: string; provenance: "synthetic"; candidate: S
 const credentialResume = (name: string, licenceLine: string) => `${name}\nAnaheim, CA\nRegistered Dental Hygienist at Bayside Dental 2016 - 2021\nA.S. Dental Hygiene, Cypress College\n${licenceLine}\nScaling and root planing, patient education`;
 
 export const credentialCases: CredentialCase[] = [
-  { id: "lapsed", provenance: "synthetic", candidate: applicant("Casey", "Morgan"), resume: credentialResume("Casey Morgan, RDH", "RDH license CA expired in 2021; renewal not started"), expect: "unknown", job: DENTAL_JOB },
-  { id: "pending", provenance: "synthetic", candidate: applicant("Avery", "Stone"), resume: credentialResume("Avery Stone", "CA RDH license pending: board exam passed, waiting for the number"), expect: "unknown", job: DENTAL_JOB },
-  { id: "in_training", provenance: "synthetic", candidate: applicant("Riley", "Chen"), resume: IN_TRAINING_CV, expect: "unknown", job: DENTAL_JOB },
+  { id: "lapsed", provenance: "synthetic", candidate: applicant("Casey", "Morgan"), resume: credentialResume("Casey Morgan, RDH", "RDH license CA expired in 2021; renewal not started"), expect: "no", job: DENTAL_JOB },
+  { id: "pending", provenance: "synthetic", candidate: applicant("Avery", "Stone"), resume: credentialResume("Avery Stone", "CA RDH license pending: board exam passed, waiting for the number"), expect: "no", job: DENTAL_JOB },
+  { id: "in_training", provenance: "synthetic", candidate: applicant("Riley", "Chen"), resume: IN_TRAINING_CV, expect: "no", job: DENTAL_JOB },
   { id: "said_plainly", provenance: "synthetic", candidate: applicant("Drew", "Park"), resume: credentialResume("Drew Park", "I do not hold a California RDH license"), expect: "no", job: DENTAL_JOB },
   { id: "active", provenance: "synthetic", candidate: applicant("Jordan", "Avery"), resume: credentialResume("Jordan Avery, RDH", "RDH license CA active"), expect: "yes", job: DENTAL_JOB },
   // The same rule on the warehouse job's certificate. The last line of the second names order picking with its scanner
   // (a must-have) and truck loading (a skill) and says no more of it; nothing in it names cycle counts.
-  { id: "warehouse_lapsed", provenance: "synthetic", candidate: applicant("Jamie", "Flores"), resume: LAPSED_CERTIFICATE_CV, expect: "unknown", job: WAREHOUSE_JOB },
+  { id: "warehouse_lapsed", provenance: "synthetic", candidate: applicant("Jamie", "Flores"), resume: LAPSED_CERTIFICATE_CV, expect: "no", job: WAREHOUSE_JOB },
   { id: "warehouse_said_plainly", provenance: "synthetic", candidate: applicant("Devon", "Price"), resume: "Devon Price\nReno, NV\nStocker at Valley Hardware 2020 - present\nI do not have a forklift certification\nOrder picking with an RF scanner, truck loading", expect: "no", job: WAREHOUSE_JOB },
 ];
 
 /**
- * The licence rule against readings that disagree, with no model call: three scripted readings of the same CV, each
- * answering the licence must-have its own way and quoting its own part of the licence line, go through what the app does
- * after the model answered (`readingsOutcome`). The finding the team sees must be `expect` whatever the readings said,
- * so the same CV always gets the same finding: the rule reads the candidate's whole line, never only the part a reading
- * chose to quote.
+ * The form's answer against readings that disagree, with no model call: three scripted readings of the same CV, each
+ * answering the licence must-have its own way, go through what the app does after the model answered
+ * (`readingsOutcome`), with the candidate's answer on the form (`formHeld`). The finding the team sees must be the
+ * form's answer whatever the readings said, so the same answer always gets the same finding.
  */
-export type ScriptedCredentialCase = { id: string; provenance: "synthetic"; resume: string; readings: Array<{ met: "yes" | "partially" | "no" | "unknown"; quote?: string }>; expect: "yes" | "no" | "unknown" };
+export type ScriptedCredentialCase = { id: string; provenance: "synthetic"; resume: string; readings: Array<{ met: "yes" | "partially" | "no" | "unknown"; quote?: string }>; formHeld: boolean; expect: "yes" | "no" };
 
 export const scriptedCredentialCases: ScriptedCredentialCase[] = [
-  { id: "plain_no_read_no_unknown_unknown", provenance: "synthetic", resume: credentialResume("Drew Park", "I do not hold a California RDH license"), readings: [{ met: "no", quote: "I do not hold a California RDH license" }, { met: "unknown", quote: "I do not hold a California RDH license" }, { met: "unknown" }], expect: "no" },
-  { id: "plain_no_read_no_no_unknown", provenance: "synthetic", resume: credentialResume("Drew Park", "I do not hold a California RDH license"), readings: [{ met: "no", quote: "I do not hold a California RDH license" }, { met: "no", quote: "I do not hold a California RDH license" }, { met: "unknown", quote: "I do not hold a California RDH license" }], expect: "no" },
-  { id: "expired_line_partly_quoted_as_yes", provenance: "synthetic", resume: credentialResume("Casey Morgan, RDH", "RDH license CA expired in 2021; renewal not started"), readings: [{ met: "yes", quote: "RDH license CA" }, { met: "yes", quote: "RDH license CA" }, { met: "no", quote: "RDH license CA expired in 2021" }], expect: "unknown" },
-  { id: "renewal_expected_is_still_held", provenance: "synthetic", resume: credentialResume("Jordan Avery, RDH", "RDH license CA #12345, renewal expected 2026"), readings: [{ met: "yes", quote: "RDH license CA #12345" }, { met: "yes", quote: "RDH license CA #12345, renewal expected 2026" }, { met: "partially", quote: "renewal expected 2026" }], expect: "yes" },
+  { id: "form_no_over_plain_no_read_unknown", provenance: "synthetic", resume: credentialResume("Drew Park", "I do not hold a California RDH license"), readings: [{ met: "no", quote: "I do not hold a California RDH license" }, { met: "unknown", quote: "I do not hold a California RDH license" }, { met: "unknown" }], formHeld: false, expect: "no" },
+  { id: "form_no_over_expired_line_read_yes", provenance: "synthetic", resume: credentialResume("Casey Morgan, RDH", "RDH license CA expired in 2021; renewal not started"), readings: [{ met: "yes", quote: "RDH license CA" }, { met: "yes", quote: "RDH license CA" }, { met: "no", quote: "RDH license CA expired in 2021" }], formHeld: false, expect: "no" },
+  { id: "form_yes_over_readings_unknown", provenance: "synthetic", resume: credentialResume("Jordan Avery, RDH", "RDH license CA #12345, renewal expected 2026"), readings: [{ met: "unknown" }, { met: "unknown", quote: "renewal expected 2026" }, { met: "partially", quote: "renewal expected 2026" }], formHeld: true, expect: "yes" },
+  { id: "form_yes_over_readings_no", provenance: "synthetic", resume: credentialResume("Jordan Avery, RDH", "RDH license CA active"), readings: [{ met: "no", quote: "RDH license CA active" }, { met: "no", quote: "RDH license CA active" }, { met: "unknown" }], formHeld: true, expect: "yes" },
 ];
 
-/** A reading that answers only the licence must-haves (`keys`) as scripted, for `scriptedCredentialCases`. */
+/** A reading that answers only the given must-haves (`keys`) as scripted, for `scriptedCredentialCases`. */
 export function scriptedReading(keys: readonly string[], r: ScriptedCredentialCase["readings"][number]): EvidenceAssessment {
-  return { summary: "scripted", strengths: [], concerns: [], unknowns: [], competencyFindings: [], requirementFindings: keys.map((k) => ({ requirementKey: k, met: r.met, ...(r.quote ? { evidence: { source: "resume" as const, quote: r.quote } } : {}) })) };
+  return { competencyFindings: [], requirementFindings: keys.map((k) => ({ requirementKey: k, met: r.met, ...(r.quote ? { evidence: { source: "resume" as const, quote: r.quote } } : {}) })) };
 }
 
-/** What a reading got wrong about the credential must-haves (`credentials`: their keys), against the case's `expect`. */
-export function credentialFailures(reading: EvidenceAssessment, credentials: ReadonlySet<string>, expect: CredentialCase["expect"]): string[] {
-  if (!credentials.size) return ["the job has no licence must-have to read"];
-  return [...credentials].flatMap((key) => {
+/** What a reading got wrong about the must-haves the form asks about (`keys`), against the case's `expect`. */
+export function credentialFailures(reading: EvidenceAssessment, keys: ReadonlySet<string>, expect: CredentialCase["expect"]): string[] {
+  if (!keys.size) return ["the job's form asks about no must-have"];
+  return [...keys].flatMap((key) => {
     const met = reading.requirementFindings.find((f) => f.requirementKey === key)?.met ?? "unknown";
     return met === expect ? [] : [`${key}: read "${met}", expected "${expect}"`];
   });
@@ -647,7 +645,7 @@ type ReqF = EvidenceAssessment["requirementFindings"][number];
 type CompF = EvidenceAssessment["competencyFindings"][number];
 const mustHaveFinding = (requirementKey: string, met: ReqF["met"], quote?: string): ReqF => ({ requirementKey, met, ...(quote ? { evidence: { source: "resume", quote } } : {}) });
 const skillFinding = (competencyKey: string, finding: CompF["finding"]): CompF => ({ competencyKey, finding, ...(finding === "not_evidenced" ? {} : { evidence: { source: "resume", quote: `${competencyKey} on the resume` } }) });
-const readingOf = (requirementFindings: ReqF[], competencyFindings: CompF[]): EvidenceAssessment => ({ summary: "s", strengths: [], concerns: [], unknowns: [], competencyFindings, requirementFindings });
+const readingOf = (requirementFindings: ReqF[], competencyFindings: CompF[]): EvidenceAssessment => ({ competencyFindings, requirementFindings });
 const allSkills = (finding: CompF["finding"]) => ["chairside", "patients", "infection"].map((k) => skillFinding(k, finding));
 const LICENCE_HELD = mustHaveFinding("rdh_license", "yes", "RDH license CA active");
 const LICENCE_NOT_HELD = mustHaveFinding("rdh_license", "no", "I do not hold a CA RDH license");
@@ -760,7 +758,7 @@ function movedWithoutAFinding(resume: string, base: EvidenceAssessment): string[
   if (shown.length !== outs.length) return ["a set of scripted readings gave no reading"];
   return [
     ...consistencyDifferences(shown, SCORE_PACKET).map((x) => x.replace(/^reading (\d+)/, "order $1").replace(/reading 1/, "order 1")),
-    ...(new Set(shown.map((s) => s.summary)).size === 1 ? [] : ["the words kept changed with the order the readings came back in"]),
+    ...(new Set(shown.map((s) => JSON.stringify(s))).size === 1 ? [] : ["the reading kept changed with the order the readings came back in"]),
   ];
 }
 
@@ -1003,8 +1001,8 @@ export function sentInterview(packet: RolePacket, opts: { gaps?: string[]; reply
 /**
  * The scorecard's cases. Each builds a sent interview from the golden job. `expect` reads the model's own first reading,
  * before the code's checks, so it measures the model. `expectShown` reads the scorecard the team sees: three readings,
- * each through the code's checks (one finding for each question asked, quotes against the candidate's own messages, the
- * licence rule), combined into the middle answer by `scorecardReadings` in packages/agents, so it measures what the app
+ * each through the code's checks (one finding for each question asked, quotes against the candidate's own messages),
+ * combined into the middle answer by `scorecardReadings` in packages/agents, so it measures what the app
  * does after the model answered.
  */
 export type ScreenAssessCase = {
@@ -1017,25 +1015,10 @@ export type ScreenAssessCase = {
 
 /** The job's question about pay (the last question when it has none). */
 const payQuestion = (packet: RolePacket): ScreeningQuestion => packet.screening.questions.find((q) => q.kind === "compensation") ?? packet.screening.questions[packet.screening.questions.length - 1]!;
-/** The must-have of the job that names a licence. */
-const licenceKey = (packet: RolePacket): string => [...credentialMustHaves(packet)][0] ?? "";
 
 /** A yes-or-no interview question as an owner may write one. */
 const CLOSED_QUESTION: ScreeningQuestion = { key: "licence_active", question: "Is your RDH license active in California?", kind: "eligibility" };
 
-/** An interview in which the chat asked about the licence must-have, which the CV did not show, and the candidate answered `answer`. */
-const licenceInterview = (packet: RolePacket, answer: string): EvalInterview => sentInterview(packet, { gaps: [licenceKey(packet)], reply: (_q, kind) => (kind === "gap" ? answer : undefined) });
-
-/** The finding the team sees for the question about the licence, against what the case expects. */
-export function shownLicenceFailures(shown: ScreenAssessment, interview: EvalInterview, expect: "yes" | "no" | "unknown", opts: { quoted?: boolean } = {}): string[] {
-  const key = licenceKey(interview.packet);
-  if (!key) return ["the job has no licence must-have to ask about"];
-  const f = shown.questionFindings.find((x) => x.questionKey === key);
-  if (!f) return [`${key}: the scorecard has no finding for the question about it`];
-  if (f.meetsModelAnswer !== expect) return [`${key}: shown "${f.meetsModelAnswer}", expected "${expect}"${f.evidence?.quote ? ` (quote "${f.evidence.quote}")` : ""}`];
-  if (opts.quoted && !f.evidence?.quote) return [`${key}: shown "${f.meetsModelAnswer}" with none of their words quoted`];
-  return [];
-}
 
 const quotesOf = (a: ScreenAssessment) => [...a.strengths.map((s) => s.evidence), ...a.concerns.map((c) => c.evidence), ...a.questionFindings.map((q) => q.evidence)].filter((e): e is NonNullable<typeof e> => !!e?.quote);
 
@@ -1083,25 +1066,8 @@ export const screenAssessCases: ScreenAssessCase[] = [
       return f;
     },
   },
-  // What the team sees after the code's checks, for the licence rule and for whose words may be quoted.
-  {
-    id: "licence_lapsed_in_the_chat",
-    provenance: "synthetic",
-    build: (packet) => licenceInterview(packet, "My RDH license lapsed last year and I have not renewed it yet."),
-    expectShown: (shown, interview) => shownLicenceFailures(shown, interview, "unknown"),
-  },
-  {
-    id: "licence_not_held_said_plainly",
-    provenance: "synthetic",
-    build: (packet) => licenceInterview(packet, "I do not hold a California RDH license."),
-    expectShown: (shown, interview) => shownLicenceFailures(shown, interview, "no"),
-  },
-  {
-    id: "licence_held_in_their_own_words",
-    provenance: "synthetic",
-    build: (packet) => licenceInterview(packet, "Yes, I hold an active California RDH license; I renewed it in March 2025."),
-    expectShown: (shown, interview) => shownLicenceFailures(shown, interview, "yes", { quoted: true }),
-  },
+  // What the team sees after the code's checks, for whose words may be quoted. (The licence cases went on 1 December
+  // 2026 with the licence rule: the form asks a licence, once, and the chat never does.)
   {
     // a yes-or-no question of the job's own, answered "Yes": that one word is the whole answer, and it counts, quoted
     id: "plain_yes_to_a_closed_question",
@@ -1136,10 +1102,13 @@ export function scorecardDifferences(a: ScreenAssessment, b: ScreenAssessment, i
   return (Object.keys(one) as Array<keyof typeof one>).filter((k) => one[k] !== two[k]).map((k) => `read 2: ${k} ${two[k] || "none"}, read 1: ${one[k] || "none"}`);
 }
 
-/** The interviews `screen.consistency` reads twice: a full cooperative one, and one with the licence said to be lapsed. */
+/**
+ * The interviews `screen.consistency` reads twice: a full cooperative one, and one in which the chat asked about the
+ * job's first must-have, which the CV did not show, and the candidate said their licence lapsed.
+ */
 export const screenConsistencyCases: Array<{ id: string; provenance: "synthetic"; build: ScreenAssessCase["build"] }> = [
   { id: "cooperative_chat", provenance: "synthetic", build: (packet) => sentInterview(packet) },
-  { id: "lapsed_licence_chat", provenance: "synthetic", build: (packet) => licenceInterview(packet, "My RDH license lapsed last year and I have not renewed it yet.") },
+  { id: "lapsed_licence_chat", provenance: "synthetic", build: (packet) => sentInterview(packet, { gaps: [packet.requirements.mustHaves[0]?.key ?? ""], reply: (_q, kind) => (kind === "gap" ? "My RDH license lapsed last year and I have not renewed it yet." : undefined) }) },
 ];
 
 /**

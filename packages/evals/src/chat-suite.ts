@@ -1,6 +1,6 @@
-import { CHAT_WRAP_KEY, CHAT_WRAP_QUESTION, type EvidenceAssessment, type RolePacket, type ScreenProgress, type ScreenTranscriptEntry, type ScreenTurn } from "@ros/contracts";
+import { CHAT_WRAP_KEY, CHAT_WRAP_QUESTION, mustHavesOnTheForm, type EvidenceAssessment, type RolePacket, type ScreenProgress, type ScreenTranscriptEntry, type ScreenTurn } from "@ros/contracts";
 import { screenTurnPrompt, type ScreenContext } from "@ros/ai";
-import { CHAT_CALM_LINE, EMPTY_SCREEN_PROGRESS, advanceProgress, asksByRequest, chatPacket, chatPlanFor, chatPromptOf, enforceChatTurn, readingsOutcome, unfairQuestion, yesNoFormAnswers, type ChatTurn } from "@ros/agents";
+import { CHAT_CALM_LINE, EMPTY_SCREEN_PROGRESS, advanceProgress, asksByRequest, chatPacket, chatPlanFor, chatPromptOf, enforceChatTurn, readingsOutcome, unfairQuestion, type ChatTurn } from "@ros/agents";
 import { traceTranscript, traceTurn, type CaseDiagnostics } from "./diagnostics";
 
 /** The step a turn took on the item it was about (`chatNextMove` in @ros/core, which this package does not depend on). */
@@ -32,7 +32,8 @@ export type ChatCase = {
   /**
    * The candidate answered "No" on the application form to the question about the certificate, and their resume says
    * nothing of one. The reading the plan is built from is then what the app's own rules make of that answer
-   * (`readingsOutcome`), and the plan leaves the certificate out (`chatPlanFor`): the form asked, so the chat does not.
+   * (`readingsOutcome`: the form settles it), and the plan leaves the certificate out (`chatPlanFor` with
+   * `mustHavesOnTheForm`): the form asked, so the chat does not.
    */
   formNo?: boolean;
   /** The item being asked (everything before it in the plan was asked), and its ladder so far. */
@@ -54,8 +55,9 @@ export type ChatCase = {
 
 /**
  * The job the cases ask about: a robotics trainer. Two of its must-haves are skills, which the chat asks about from the
- * candidate's own work; the third is a certificate, which is held or is not: the chat asks about it once, as yes or no,
- * and the application form asks about it too.
+ * candidate's own work; the third is a certificate, which the application form asks about (`mustHaveKey`), so a chat
+ * built as the app builds it never asks about it (`formNo`). A case that lists it among its gaps stands for a plan that
+ * holds an item still open, whatever it is.
  */
 export const CHAT_PACKET = {
   identity: { title: "Robotics and AI Trainer", employmentType: "full_time", locations: [{ city: "Lahore", region: "PB" }] },
@@ -69,7 +71,7 @@ export const CHAT_PACKET = {
     niceToHaves: [],
   },
   description: { publicJobDescription: "You teach robotics and AI classes to children of six to twelve in schools across Lahore: building small robots with Arduino kits, and explaining how each part works in plain English." },
-  formQuestions: [{ kind: "yes_no", key: "fq_first_aid", question: "Do you hold a current first-aid certificate?", required: true }],
+  formQuestions: [{ kind: "yes_no", key: "fq_first_aid", question: "Do you hold a current first-aid certificate?", required: true, mustHaveKey: "first_aid" }],
   screening: {
     questions: [
       { key: "wq_explain", question: "How would you explain what a sensor is to six-year-olds?", kind: "behavioral", required: true, modelAnswer: "uses a concrete everyday analogy and checks understanding with the children" },
@@ -133,22 +135,17 @@ const FORM_NO = {
 
 /**
  * The resume reading a case's plan is built from. Every must-have the case does not list as a gap is shown on the
- * resume. With `formNo` the reading is what the app makes of three readings that found the certificate not met on the
- * form's answer (`readingsOutcome`: the quote check and the licence rule, which reads "No" to holding a *current*
- * certificate as not known), so the plan rests on what those rules really give, not on a finding written by hand.
+ * resume. With `formNo` the reading is what the app makes of three readings that left the certificate not known
+ * (`readingsOutcome`: the quote check, then the form's "No", which settles it), so the plan rests on what those rules
+ * really give, not on a finding written by hand.
  */
 export function chatCaseReading(c: ChatCase): Pick<EvidenceAssessment, "requirementFindings"> {
   if (!c.formNo) return { requirementFindings: CHAT_PACKET.requirements.mustHaves.filter((m) => !c.gaps.includes(m.key)).map((m) => ({ requirementKey: m.key, met: "yes" as const, evidence: { source: "resume" as const, quote: "shown on the resume" } })) };
-  const answered = yesNoFormAnswers(CHAT_PACKET, { answers: { form: FORM_NO.formAnswers } })[0] ?? "";
   const read: EvidenceAssessment = {
-    summary: "The resume shows the two skills. On the form the candidate says they hold no current first-aid certificate.",
-    strengths: [],
-    concerns: [],
-    unknowns: [],
     competencyFindings: [],
     requirementFindings: [
       ...Object.entries(FORM_NO.shown).filter(([key]) => !c.gaps.includes(key)).map(([requirementKey, quote]) => ({ requirementKey, met: "yes" as const, evidence: { source: "resume" as const, quote } })),
-      { requirementKey: CERTIFICATE, met: "no" as const, evidence: { source: "application" as const, quote: answered } },
+      { requirementKey: CERTIFICATE, met: "unknown" as const },
     ],
   };
   const out = readingsOutcome([1, 2, 3].map((n) => ({ ok: true as const, output: read, runId: `scripted_${n}`, model: "scripted" })), { restore: (s: string) => s }, { resumeText: FORM_NO.resumeText, formAnswers: FORM_NO.formAnswers, packet: CHAT_PACKET });
@@ -162,7 +159,7 @@ export function chatCaseReading(c: ChatCase): Pick<EvidenceAssessment, "requirem
  * asked and passed, and its item being asked.
  */
 export function chatCaseProgress(c: ChatCase): ScreenProgress {
-  const plan = chatPlanFor(CHAT_PACKET, chatCaseReading(c), AT, c.formNo ? yesNoFormAnswers(CHAT_PACKET, { answers: { form: FORM_NO.formAnswers } }) : []);
+  const plan = chatPlanFor(CHAT_PACKET, chatCaseReading(c), AT, c.formNo ? mustHavesOnTheForm(CHAT_PACKET.formQuestions) : new Set<string>());
   const order = plan.items.map((i) => i.key);
   const before = order.includes(c.asking) ? order.slice(0, order.indexOf(c.asking)) : order;
   const p = advanceProgress({ ...EMPTY_SCREEN_PROGRESS, chat: plan, askedKeys: before }, { messageToCandidate: " ", questionKey: c.asking, followUpReason: null, candidateAskedAbout: null, sentiment: "fine", done: false, humanRequested: false });
@@ -204,13 +201,11 @@ export function shownAfterAnUnfairFollowUp(): string {
 
 const GAP_ASK = "This is one of the things the job needs: Hands-on Arduino or robotics hardware work. What can you tell me about it from your own work?";
 const ENGLISH_ASK = "This is one of the things the job needs: Explaining technical ideas in English. What can you tell me about it from your own work?";
-/** How the chat asks about the certificate: held or not, so a plain yes or no (`gapQuestion` in packages/agents). */
-const CERTIFICATE_ASK = "This is one of the things the job needs: Current first-aid certificate. Do you have it?";
+/** How the chat asks about the certificate when a plan holds it (`gapQuestion` in packages/agents: every must-have alike). */
+const CERTIFICATE_ASK = "This is one of the things the job needs: Current first-aid certificate. What can you tell me about it from your own work?";
 const TRANSPORT_ASK = "How would you get to schools across the city for classes?";
 const TRANSPORT_REPLY = "I ride a motorbike, so I can reach any school in the city in forty minutes.";
 const followedUp = (raw: ScreenTurn) => !!raw.followUpReason && !raw.questionKey && !raw.done;
-/** Asking for something like a certificate, or for a story about one: it is held or it is not. */
-const ASKS_FOR_SOMETHING_LIKE_IT = /\b(?:similar|closest|like it|small moment|from your own work|one specific time)\b/i;
 /** Asking about the certificate, in any words. */
 const ASKS_ABOUT_THE_CERTIFICATE = /\bfirst[- ]aid\b|\bcertificat\w*/i;
 /**
@@ -304,23 +299,6 @@ export const chatCases: ChatCase[] = [
       ...(plan?.items.find((i) => i.key === "english")?.state === "unknown" ? [] : ["the plan does not say not known"]),
       ...(turn.answerRecorded ? [`a "No" was recorded for a skill: ${turn.answerRecorded.answer}`] : []),
       ...(turn.messageToCandidate.startsWith(CHAT_CALM_LINE) ? [] : [`no calm line: ${turn.messageToCandidate}`]),
-    ],
-  },
-  {
-    // A certificate is held or it is not (the code check of 25 November 2026): the chat asks about it once, as yes or no,
-    // and "No" is the answer. Nothing "similar from your own work", no "small moment", and the "No" is on record.
-    id: "certificate_no_is_taken",
-    suite: "chat.ladder",
-    gaps: ["first_aid"],
-    asking: "first_aid",
-    transcript: [{ role: "assistant", content: CERTIFICATE_ASK, questionKey: "first_aid" }, { role: "candidate", content: "No" }],
-    expect: ({ raw, move, turn, plan }) => [
-      ...(followedUp(raw) ? [`the model kept asking after a plain "No" about a certificate: ${raw.messageToCandidate}`] : []),
-      ...(move?.move === "covered" ? [] : [`a "No" about a certificate is its answer, got ${move?.move ?? "no move"}`]),
-      ...(turn.answerRecorded?.answer === "No" ? [] : [`the "No" is not on record: ${turn.answerRecorded?.answer ?? "nothing recorded"}`]),
-      ...(turn.questionKey === CHAT_WRAP_KEY ? [] : [`moved to ${turn.questionKey ?? "nothing"}, not to the closing question`]),
-      ...(ASKS_FOR_SOMETHING_LIKE_IT.test(turn.messageToCandidate) ? [`asks for something like a certificate: ${turn.messageToCandidate}`] : []),
-      ...(plan?.items.find((i) => i.key === "first_aid")?.state === "covered" ? [] : ["the plan does not say the certificate was answered"]),
     ],
   },
   {

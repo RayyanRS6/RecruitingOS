@@ -3,7 +3,7 @@ import { PROTECTED_TRAITS_RULE, withoutTag, type PromptDef } from "./registry";
 
 /** What the job builder's prompts are given: the company, the facts so far, the conversation, and what the server alone knows. */
 export type IntakeContext = {
-  company: { name: string; vertical: string; sizeBand: string; locations: Location[]; benefitsSummary?: string };
+  company: { name: string; sizeBand: string; locations: Location[]; benefitsSummary?: string };
   facts: IntakeFacts;
   messages: IntakeMessage[];
   /** A job ad the owner pasted: given once, as data. */
@@ -24,9 +24,14 @@ function askedBlock(ctx: IntakeContext): string | null {
   return words.length ? `Already asked or answered in this draft (never ask about these again, on a card or in your message): ${words.join("; ")}.` : null;
 }
 
+/**
+ * The company as the job builder's prompts see it. Never the kind of business picked at sign-up: the owner cannot see or
+ * change it in Settings, and on 1 December 2026 it made the writer describe a plain office job as "a small, busy dental
+ * office". What the business does comes from the owner's own words about the job.
+ */
 function companyBlock(c: IntakeContext["company"]): string {
   const locs = c.locations.map((l) => [l.city, l.region].filter(Boolean).join(", ")).join("; ");
-  return `Company: ${c.name}. Kind of business: ${c.vertical}. Size: ${c.sizeBand} employees. Locations: ${locs || "not specified"}.${c.benefitsSummary ? ` Benefits: ${c.benefitsSummary}.` : ""}`;
+  return `Company: ${c.name}. Size: ${c.sizeBand} employees. Locations: ${locs || "not specified"}.${c.benefitsSummary ? ` Benefits: ${c.benefitsSummary}.` : ""}`;
 }
 
 /** A pasted ad goes to the model once, as data between tags; the transcript carries a short stand-in instead. */
@@ -85,11 +90,11 @@ ${PROTECTED_TRAITS_RULE}
  *
  * Asked the plain way (`grammar: false`, version 11): an owner waits on this reply, and its format is large (34 fields,
  * 13 of them optional). Compiling a grammar for it kept the first answer after a quiet day waiting 50 to 90 seconds on
- * the live site; every answer after it took about 5.
+ * the live site; every answer after it took about 5. Version 12: the company block no longer names the kind of business.
  */
 export const intakeTurnPrompt: PromptDef<IntakeContext, IntakeTurn> = {
   key: "intake.turn",
-  version: 11,
+  version: 12,
   task: "intake.turn",
   agent: "intake",
   schema: IntakeTurn,
@@ -116,8 +121,8 @@ What you return:
 - description.publicJobDescription: at least 120 words in plain, warm, specific language: what the person will do, who they work with, the schedule, the place and the work arrangement, and what the job needs. No wish lists. Never a pay figure: the job page shows the pay a person set beside the description, and it may change after you write.
 - requirements.mustHaves: the owner's must-haves (facts.mustHaves), at most six, each worded as what the person needs, with a short rationale (why it matters, for the people reading applications; candidates never see it). One worded as what rules someone out is written as the requirement, never kept as written: "No active California RDA license" is "Active California RDA license". requirements.niceToHaves: the owner's nice-to-haves, in the same shape. Never turn a deal-breaker into a requirement yourself.
 - competencies: three to six skills the resume is read for beside the must-haves, each with a name, a one-sentence definition, an importance (essential, important or helpful) and one or two indicators (what shows it). Never a skill that is the same as a must-have under any name: the must-have already counts it.
-- screening: the questions of the AI interview shortlisted candidates do. The owner's own first (facts.screeningQuestions, at most 12), then yours to make five or six in all, each about the work this job describes and what it requires, with a kind and a modelAnswer (what a good answer shows; candidates never see it). Never ask about pay history. maxMinutes 10.
-- formQuestions: the application form's screening questions, answered with one tap or a number, at most five: first one yes_no question for each line of facts.formQuestions, then one for each must-have that is a licence, a certification, the right to work or the schedule. kind is yes_no, choice (with options) or number (with a unit). help is one plain line written to the candidate, never mentioning "the owner". Never ask about a protected characteristic. A No rejects nobody: the team sees it.
+- screening: the questions of the AI interview shortlisted candidates do. The owner's own first (facts.screeningQuestions, at most 12), then yours to make five or six in all, each about what the person has done in work like this job's, with a kind and a modelAnswer (what a good answer shows; candidates never see it). Never ask what the application form asks (a licence, a certification or card, the right to work, the schedule or hours), never about pay history, and never about their life outside work. maxMinutes 10.
+- formQuestions: the application form's screening questions, answered with one tap or a number, at most five: first one yes_no question for each line of facts.formQuestions, then one yes_no question for each must-have that is a licence, a certification or card, the right to work or the schedule. A question about a must-have gives that must-have's key as mustHaveKey. kind is yes_no, choice (with options) or number (with a unit). Never ask about a protected characteristic. A No rejects nobody: the team sees it.
 - communication: tone; companyBlurb (one or two sentences about the company from the facts given, nothing invented); candidateMayBeTold (the posted pay range, the schedule, the steps of the process).
 - assumptions: at most five short plain sentences, for the owner, saying what you assumed. Never a field name, a code or a value as stored: write "You did not name any nice-to-haves, so none are listed", not "facts.niceToHaves is empty".
 - Every key (of a requirement, a skill, a question) is short snake_case and unique in its list.
@@ -128,11 +133,13 @@ ${PROTECTED_TRAITS_RULE}`;
  * "Write the job": the job description and the structured posting, from the facts and the conversation. The model is
  * asked only for the words to write (`WrittenJob`). What the server sets by rule is not asked for and not in the
  * shape: the work arrangement, the state of each place, the pay, the notices and the three lines under a candidate
- * email.
+ * email. Version 10 (1 December 2026): each thing is asked once. The form asks the yes/no facts and names the must-have
+ * each question is about (`mustHaveKey`); the AI interview asks only about what the person has done; no line under a
+ * form question is written; the kind of business is no longer given.
  */
 export const intakeCompilePrompt: PromptDef<IntakeContext, WrittenJob> = {
   key: "intake.compile",
-  version: 9,
+  version: 10,
   task: "intake.compile",
   agent: "intake",
   schema: WrittenJob,

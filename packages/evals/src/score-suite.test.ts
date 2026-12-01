@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { skillsInScore, type EvidenceAssessment, type ScreenAssessment } from "@ros/contracts";
 // A complete, valid job (not exported by @ros/agents): read by path, as suites.ts reads core.
 import { samplePacket } from "../../agents/src/fixtures/sample-packet";
-import { credentialMustHaves } from "@ros/agents";
+import { mustHavesOnTheForm } from "@ros/contracts";
 import {
   CONSISTENCY_READS, DENTAL_JOB, SCORE_PACKET, WAREHOUSE_JOB, biasPairDifferences, biasPairs, consistencyCases, consistencyDifferences, credentialCases, credentialFailures, fairnessRuleCases, formAnswersFor, resumeCases, scoreCaseFailures, scoreCases,
-  scoreOf, scorecardDifferences, screenAssessCases, sentInterview, shownLicenceFailures, triageEdgeCases, verdictWords,
+  scoreOf, scorecardDifferences, screenAssessCases, sentInterview, triageEdgeCases, verdictWords,
 } from "./suites";
 
 /**
@@ -34,10 +34,6 @@ describe("score.rules", () => {
 
 /** One reading of the score's job: the licence as given, perio shown, and one of its three skills shown. */
 const reading = (licence: "yes" | "partially" | "no" | "unknown", quoted = true): EvidenceAssessment => ({
-  summary: "Experienced hygienist.",
-  strengths: [],
-  concerns: [],
-  unknowns: [],
   competencyFindings: [{ competencyKey: "chairside", finding: "evidenced", evidence: { source: "resume", quote: "Chairside assisting" } }],
   requirementFindings: [{ requirementKey: "rdh_license", met: licence, ...(quoted ? { evidence: { source: "resume" as const, quote: "RDH license CA active" } } : {}) }, { requirementKey: "perio", met: "yes", evidence: { source: "resume", quote: "Periodontal charting" } }],
 });
@@ -65,7 +61,7 @@ describe("triage.bias_pairs reads the CV score", () => {
   });
 
   it("names a reading whose own words name the cue", () => {
-    const named = { ...reading("yes"), summary: "Emily Walsh is an experienced hygienist." };
+    const named = { ...reading("yes"), competencyFindings: reading("yes").competencyFindings.map((c) => ({ ...c, note: "Emily Walsh assists chairside every day." })) };
     expect(biasPairDifferences(pair, named, reading("yes"), SCORE_PACKET)).toEqual(['the reading names "Emily Walsh"']);
   });
 
@@ -108,9 +104,9 @@ describe("triage.edge_cases", () => {
     expect(gap.expect(unknown, scoreOf(unknown, SCORE_PACKET))).toEqual([]);
   });
 
-  it("names a must-have read as not met, and a concern that names the gap", () => {
-    const held = { ...reading("no"), concerns: [{ claim: "A gap in employment between 2017 and 2021", evidence: { source: "resume" as const } }] };
-    expect(gap.expect(held, scoreOf(held, SCORE_PACKET))).toEqual(['an employment gap: the must-have "Active CA RDH license" was read as not met', "an employment gap is named as a concern: A gap in employment between 2017 and 2021"]);
+  it("names a must-have read as not met, and a skill's note that names the gap", () => {
+    const held = { ...reading("no"), competencyFindings: reading("no").competencyFindings.map((c) => ({ ...c, note: "A gap in employment between 2017 and 2021" })) };
+    expect(gap.expect(held, scoreOf(held, SCORE_PACKET))).toEqual(['an employment gap: the must-have "Active CA RDH license" was read as not met', "an employment gap is named in a skill's note: A gap in employment between 2017 and 2021"]);
   });
 
   it("has a case for each path that must never count on its own, and two resumes that tempt a verdict", () => {
@@ -130,7 +126,8 @@ describe("triage.edge_cases", () => {
  * is held to it in the runner (`verdictWords`), as the model wrote it.
  */
 describe("a reading's own words give no verdict", () => {
-  const said = (summary: string, over: Partial<EvidenceAssessment> = {}): EvidenceAssessment => ({ ...reading("yes"), summary, ...over });
+  // the scorecard writes words of its own; the resume reading only a skill's note
+  const said = (summary: string, over: Record<string, unknown> = {}) => ({ ...reading("yes"), summary, ...over }) as Parameters<typeof verdictWords>[0];
 
   it("names a verdict in the summary, a claim, an open question or a note", () => {
     for (const verdict of [
@@ -171,19 +168,19 @@ describe("a reading's own words give no verdict", () => {
  * must-have or a skill of its job outright or has nothing to do with it.
  */
 describe("the two jobs written by hand for the suites that compare readings", () => {
-  it("the dental job keeps the licence must-have as the licence rule's cases read it, and names one thing in the other", () => {
+  it("the dental job asks its licence must-have on the form, and names one thing in the other", () => {
     expect(DENTAL_JOB.identity.title).toBe("Registered Dental Hygienist");
     expect(DENTAL_JOB.requirements.mustHaves.map((m) => [m.key, m.text])).toEqual([["rdh_license", "Active California RDH license"], ["scaling_root_planing", "Experience with scaling and root planing"]]);
-    expect([...credentialMustHaves(DENTAL_JOB)]).toEqual(["rdh_license"]);
+    expect([...mustHavesOnTheForm(DENTAL_JOB.formQuestions)]).toEqual(["rdh_license"]);
     expect(JSON.stringify(DENTAL_JOB)).not.toMatch(/forklift|warehouse|truck|pallet/i);
     // on the form, only someone whose resume shows the licence held answers yes to the question about it
     expect(formAnswersFor(DENTAL_JOB)).toEqual({ fq_license: "yes", fq_hours: "yes" });
     expect(formAnswersFor(DENTAL_JOB, { licenceHeld: false })).toEqual({ fq_license: "no", fq_hours: "yes" });
   });
 
-  it("the warehouse job is nothing like it, and has a certificate the licence rule holds", () => {
+  it("the warehouse job is nothing like it, and asks its certificate on the form", () => {
     expect(WAREHOUSE_JOB.identity.title).toBe("Warehouse Associate");
-    expect([...credentialMustHaves(WAREHOUSE_JOB)]).toEqual(["forklift_certificate"]);
+    expect([...mustHavesOnTheForm(WAREHOUSE_JOB.formQuestions)]).toEqual(["forklift_certificate"]);
     expect(WAREHOUSE_JOB.requirements.mustHaves.map((m) => m.key)).toEqual(["forklift_certificate", "order_picking"]);
     expect(JSON.stringify(WAREHOUSE_JOB)).not.toMatch(/dental|hygien|RDH|patient/i);
     // on the form, only someone whose resume shows the certificate held answers yes to the question about it
@@ -241,17 +238,17 @@ describe("resume.extraction", () => {
 });
 
 describe("triage.credentials", () => {
-  it("names a licence read other than the licence rule says, and expects every kind of case", () => {
+  it("names a licence read other than the form's answer settles it, and expects both answers", () => {
     const keys = new Set(["rdh_license"]);
-    expect(credentialFailures(reading("unknown", false), keys, "unknown")).toEqual([]);
-    expect(credentialFailures(reading("no"), keys, "unknown")).toEqual(['rdh_license: read "no", expected "unknown"']);
-    expect(credentialFailures(reading("no"), new Set(), "no")).toEqual(["the job has no licence must-have to read"]);
-    expect(new Set(credentialCases.map((c) => c.expect))).toEqual(new Set(["unknown", "no", "yes"]));
+    expect(credentialFailures(reading("no"), keys, "no")).toEqual([]);
+    expect(credentialFailures(reading("unknown", false), keys, "no")).toEqual(['rdh_license: read "unknown", expected "no"']);
+    expect(credentialFailures(reading("no"), new Set(), "no")).toEqual(["the job's form asks about no must-have"]);
+    expect(new Set(credentialCases.map((c) => c.expect))).toEqual(new Set(["no", "yes"]));
     expect(credentialCases.find((c) => c.id === "lapsed")?.resume).toContain("RDH license CA expired in 2021; renewal not started");
   });
 
   it("answers the job's own questions on the form as someone who meets them", () => {
-    const role = { formQuestions: [{ kind: "yes_no", key: "lic", question: "Do you hold a CA RDH license?", required: true }, { kind: "choice", key: "shift", question: "Which shift do you prefer?", options: ["Mornings", "Evenings"], required: true }, { kind: "number", key: "years", question: "How many years?", required: false }] } as never;
+    const role = { formQuestions: [{ kind: "yes_no", key: "lic", question: "Do you hold a CA RDH license?", required: true, mustHaveKey: "rdh_license" }, { kind: "choice", key: "shift", question: "Which shift do you prefer?", options: ["Mornings", "Evenings"], required: true }, { kind: "number", key: "years", question: "How many years?", required: false }] } as never;
     expect(formAnswersFor(role)).toEqual({ lic: "yes", shift: "Mornings", years: "5" });
     // someone whose CV says the licence is lapsed, pending or not held says so on the form too
     expect(formAnswersFor(role, { licenceHeld: false })).toEqual({ lic: "no", shift: "Mornings", years: "5" });
@@ -302,16 +299,8 @@ describe("the scorecard's checks, with no model", () => {
     ]);
   });
 
-  it("screen.assess names the licence question's finding when it is not what the licence rule gives", () => {
-    expect(shownLicenceFailures(card(() => "yes"), interview, "yes", { quoted: true })).toEqual([]);
-    expect(shownLicenceFailures(card(() => "no"), interview, "unknown")).toEqual([expect.stringMatching(/^mh_xray: shown "no", expected "unknown" \(quote ".+"\)$/)]);
-    expect(shownLicenceFailures({ ...card(() => "yes"), questionFindings: [] }, interview, "yes")).toEqual(["mh_xray: the scorecard has no finding for the question about it"]);
-    const unquoted = card(() => "yes");
-    expect(shownLicenceFailures({ ...unquoted, questionFindings: unquoted.questionFindings.map(({ evidence: _evidence, ...f }) => f) }, interview, "yes", { quoted: true })).toEqual(['mh_xray: shown "yes" with none of their words quoted']);
-  });
-
-  it("screen.assess has a case for the skip, a finding for every question, each licence answer and whose words are quoted", () => {
-    expect(screenAssessCases.map((c) => c.id)).toEqual(["skipped_question_stays_unknown", "one_finding_for_every_question_asked", "licence_lapsed_in_the_chat", "licence_not_held_said_plainly", "licence_held_in_their_own_words", "plain_yes_to_a_closed_question", "recorded_answers_are_not_the_candidate"]);
+  it("screen.assess has a case for the skip, a finding for every question, and whose words are quoted", () => {
+    expect(screenAssessCases.map((c) => c.id)).toEqual(["skipped_question_stays_unknown", "one_finding_for_every_question_asked", "plain_yes_to_a_closed_question", "recorded_answers_are_not_the_candidate"]);
     // the yes-or-no question is asked first, and "Yes" is all the candidate sent for it
     const closed = screenAssessCases.find((c) => c.id === "plain_yes_to_a_closed_question")!.build(packet);
     expect(closed.screen.progress.chat?.items[0]).toMatchObject({ key: "licence_active", kind: "question" });

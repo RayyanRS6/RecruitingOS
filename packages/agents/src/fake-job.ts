@@ -12,7 +12,6 @@ type FakeJobContext = {
   facts: IntakeFacts;
   ownerMessages: string[];
   companyName: string;
-  vertical: string;
   companyPlace: string;
   ad: string | null;
   asked: Set<string>;
@@ -35,7 +34,6 @@ function contextFrom(req: StructuredRequest<unknown>): FakeJobContext {
     facts,
     ownerMessages: fromTranscript.length ? fromTranscript : req.messages.filter((m) => m.role === "user").map((m) => m.content),
     companyName: sys.match(/Company: ([^.]+)\./)?.[1]?.trim() ?? "the company",
-    vertical: sys.match(/Kind of business: ([^.]+)\./)?.[1]?.trim() ?? "general",
     companyPlace: (sys.match(/Locations: ([^.\n]+)\./)?.[1] ?? "").split(";")[0].trim(),
     ad: sys.match(/<job_ad>\n([\s\S]*?)\n<\/job_ad>/)?.[1] ?? null,
     asked: new Set(Object.entries(ASKED_WORDS).filter(([, words]) => askedLine.includes(words)).map(([field]) => field)),
@@ -289,11 +287,16 @@ export function fakeIntakeCompile(req: StructuredRequest<unknown>): WrittenJob {
     { key: "why", question: "What are you looking for in your next job?", kind: "motivation", modelAnswer: "Reasons that fit this job and this team." },
   ];
   const questions = [...own, ...drafted].filter((q, i, all) => all.findIndex((x) => x.key === q.key) === i).slice(0, Math.min(12, Math.max(6, own.length)));
-  const asked = [...f.formQuestions, ...mustHaves.filter((m) => A_CREDENTIAL.test(m)).map((m) => `Do you hold this: ${m.replace(/[\s.?!]+$/, "")}?`)];
+  const mustHaveKeys = mustHaves.map((m, i) => `mh_${i + 1}_${slug(m)}`);
+  // A question the owner asked for, then one for each must-have that is a credential, which names it (`mustHaveKey`).
+  const asked = [
+    ...f.formQuestions.map((q) => ({ q, mustHaveKey: undefined as string | undefined })),
+    ...mustHaves.flatMap((m, i) => (A_CREDENTIAL.test(m) ? [{ q: `Do you hold this: ${m.replace(/[\s.?!]+$/, "")}?`, mustHaveKey: mustHaveKeys[i] }] : [])),
+  ];
   const formQuestions: WrittenJob["formQuestions"] = asked
-    .filter((q, i, all) => all.findIndex((x) => normalizeCriterion(x) === normalizeCriterion(q)) === i)
+    .filter((x, i, all) => all.findIndex((y) => normalizeCriterion(y.q) === normalizeCriterion(x.q)) === i)
     .slice(0, 5)
-    .map((q, i) => ({ kind: "yes_no", key: slug(q.split(" ").slice(0, 6).join(" ")) || `fq${i + 1}`, question: /\?\s*$/.test(q) ? q : `${q.replace(/[\s.]+$/, "")}?`, required: true }));
+    .map(({ q, mustHaveKey }, i) => ({ kind: "yes_no", key: slug(q.split(" ").slice(0, 6).join(" ")) || `fq${i + 1}`, question: /\?\s*$/.test(q) ? q : `${q.replace(/[\s.]+$/, "")}?`, required: true, ...(mustHaveKey ? { mustHaveKey } : {}) }));
   const arrangement = f.remotePolicy === "hybrid" ? "a hybrid job" : f.remotePolicy === "remote" ? "a remote job" : "an on-site job";
   const duties = f.responsibilities?.length ? ` You will ${f.responsibilities.map((r) => r.replace(/\.$/, "").replace(/^./, (ch) => ch.toLowerCase())).join(", and ")}.` : "";
   const description = `${c.companyName} is hiring a ${title}${city ? ` in ${city}${region ? `, ${region}` : ""}` : ""}. This is ${arrangement}, ${f.employmentType === "part_time" ? "part time" : "full time"}${f.schedule ? `, ${f.schedule}` : ""}. We are looking for someone who takes pride in careful, friendly work, on a team that values consistency and kindness.${duties} You will own the day-to-day work of the job from the first week, work directly with a small team that moves quickly, and see the results of your decisions. What the job needs: ${mustHaves.map((m) => m.replace(/[\s.]+$/, "")).join("; ")}. We read every application, keep the process short, and tell you where you stand at each step. If you are shortlisted, a short AI interview by email asks about the work, and a person on our team makes every decision.`;
@@ -301,13 +304,13 @@ export function fakeIntakeCompile(req: StructuredRequest<unknown>): WrittenJob {
     identity: { title, cities: city ? [city] : [], employmentType: (["full_time", "part_time", "contract", "temporary", "per_diem", "internship"].includes(f.employmentType ?? "") ? f.employmentType : "full_time") as WrittenJob["identity"]["employmentType"], schedule: f.schedule },
     description: { publicJobDescription: description },
     requirements: {
-      mustHaves: mustHaves.map((m, i) => ({ key: `mh_${i + 1}_${slug(m)}`, text: m, rationale: owners.length ? "Chosen by the owner as a must-have" : "Drafted from the job title" })),
+      mustHaves: mustHaves.map((m, i) => ({ key: mustHaveKeys[i]!, text: m, rationale: owners.length ? "Chosen by the owner as a must-have" : "Drafted from the job title" })),
       niceToHaves: f.niceToHaves.map((m, i) => ({ key: `nh_${i + 1}_${slug(m)}`, text: m, rationale: "Nice to have per the owner" })),
     },
     competencies,
     screening: { questions, maxMinutes: 10 },
     formQuestions,
-    communication: { tone: "warm", companyBlurb: `${c.companyName} is a ${c.vertical} business that treats its team and its customers with respect.`, candidateMayBeTold: ["The posted pay range", "The schedule", "The steps of the process"] },
+    communication: { tone: "warm", companyBlurb: `${c.companyName} is a business that treats its team and its customers with respect.`, candidateMayBeTold: ["The posted pay range", "The schedule", "The steps of the process"] },
     assumptions,
   };
 }

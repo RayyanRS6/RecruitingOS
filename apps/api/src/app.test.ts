@@ -126,7 +126,8 @@ describe("the API, from sign-in to an application and the administrator's view",
     expect(await container.db.select().from(screens).where(eq(screens.applicationId, a.id))).toEqual([]);
     const [asmt] = await container.db.select().from(assessments).where(eq(assessments.applicationId, a.id));
     expect(asmt.kind).toBe("triage");
-    for (const s of asmt.result.strengths) if (s.evidence.quote) expect(s.evidence.source).toBe("resume");
+    // the resume reading writes findings only (1 December 2026): no words of its own reach the team
+    expect(asmt.result).not.toHaveProperty("strengths");
     expect((asmt.result as EvidenceAssessment).requirementFindings.map((f) => [f.requirementKey, f.met])).toEqual([["mh_xray", "yes"]]);
     expect(a.extraction?.licenses.map((l) => l.name)).toContain("RDH");
     expect(a.extraction?.positions.length).toBeGreaterThanOrEqual(1);

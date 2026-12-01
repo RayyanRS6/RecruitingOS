@@ -47,12 +47,16 @@ describe("what the AI writes about a candidate", () => {
   const evidence = { source: "resume", quote: "RDA license, Colorado" };
   const words = { summary: "Experienced assistant.", strengths: [{ claim: "Licensed", evidence }], concerns: [], unknowns: [{ question: "Weekend availability?", whyItMatters: "The office opens Saturdays." }] };
 
-  it("is findings with quotes and words for the CV reading: no verdict, no number, no recommendation", () => {
+  // Since 1 December 2026 the CV reading writes findings and nothing else: words taken from one of its three readings
+  // had contradicted the findings the score is made of. A reading stored before keeps its findings and loses its words.
+  it("is findings with quotes for the CV reading and nothing else: no words, no verdict, no number, no recommendation", () => {
     const stored = { ...words, overall: "strong", confidence: "high", confidenceReasons: ["Clear CV"], secondaryScore: 88, recommendation: "screen", rationale: "Looks good.", anomalies: [{ kind: "other", detail: "x" }], requirementFindings: [{ requirementKey: "mh_1", met: "yes", evidence }], competencyFindings: [{ competencyKey: "chairside", finding: "partially_evidenced", note: "Some" }] };
     const reading = EvidenceAssessment.parse(stored);
-    expect(Object.keys(reading).sort()).toEqual(["competencyFindings", "concerns", "requirementFindings", "strengths", "summary", "unknowns"]);
+    expect(Object.keys(reading).sort()).toEqual(["competencyFindings", "requirementFindings"]);
     expect(reading.requirementFindings).toEqual([{ requirementKey: "mh_1", met: "yes", evidence }]);
-    expect(EvidenceAssessment.parse({ summary: "Nothing to go on." })).toEqual({ summary: "Nothing to go on.", strengths: [], concerns: [], unknowns: [], competencyFindings: [], requirementFindings: [] });
+    expect(EvidenceAssessment.parse({ summary: "Nothing to go on." })).toEqual({ competencyFindings: [], requirementFindings: [] });
+    const asked = z.toJSONSchema(EvidenceAssessment) as { properties?: Record<string, unknown> };
+    expect(Object.keys(asked.properties ?? {}).sort()).toEqual(["competencyFindings", "requirementFindings"]);
   });
 
   it("is one finding per question and words for the AI interview's scorecard, and nothing else", () => {
@@ -69,15 +73,21 @@ describe("what the AI writes about a candidate", () => {
   });
 
   it("a quote is its source and the words quoted: the model is asked for no confidence, verdict or number, and none is kept", () => {
-    const stored = { ...words, strengths: [{ claim: "Licensed", evidence: { ...evidence, confidence: "high", context: "Coastal, 2019", ref: "line 3" } }], questionFindings: [{ questionKey: "sq_1", answered: true, finding: "Gave a concrete day.", evidence: { source: "screen", quote: "We saw 40 patients", confidence: "low" } }] };
-    expect(EvidenceAssessment.parse(stored).strengths[0]?.evidence).toEqual(evidence);
+    const stored = { ...words, strengths: [{ claim: "Licensed", evidence: { ...evidence, confidence: "high", context: "Coastal, 2019", ref: "line 3" } }], requirementFindings: [{ requirementKey: "licence", met: "yes", evidence: { ...evidence, confidence: "high", ref: "line 3" } }], questionFindings: [{ questionKey: "sq_1", answered: true, finding: "Gave a concrete day.", evidence: { source: "screen", quote: "We saw 40 patients", confidence: "low" } }] };
+    expect(EvidenceAssessment.parse(stored).requirementFindings[0]?.evidence).toEqual(evidence);
+    expect(ScreenAssessment.parse(stored).strengths[0]?.evidence).toEqual(evidence);
     expect(ScreenAssessment.parse(stored).questionFindings[0]?.evidence).toEqual({ source: "screen", quote: "We saw 40 patients" });
+    // The CV reading writes findings only since 1 December 2026: a stored reading's words are dropped on parse.
+    expect(Object.keys(EvidenceAssessment.parse(stored)).sort()).toEqual(["competencyFindings", "requirementFindings"]);
     // the shape each reading is asked for, as the model is sent it
     for (const asked of [EvidenceAssessment, ScreenAssessment]) expect(JSON.stringify(z.toJSONSchema(asked))).not.toMatch(/"(?:confidence|context|ref|overall|recommendation|score|rationale|anomalies)"/);
   });
 
   it("never quotes a source the product no longer has", () => {
-    for (const gone of ["recruiter_note", "interview", "playbook", "benchmark"]) expect(EvidenceAssessment.safeParse({ summary: "x", strengths: [{ claim: "c", evidence: { source: gone } }] }).success, gone).toBe(false);
+    for (const gone of ["recruiter_note", "interview", "playbook", "benchmark"]) {
+      expect(EvidenceAssessment.safeParse({ requirementFindings: [{ requirementKey: "mh_1", met: "yes", evidence: { source: gone } }] }).success, gone).toBe(false);
+      expect(ScreenAssessment.safeParse({ summary: "x", strengths: [{ claim: "c", evidence: { source: gone } }] }).success, gone).toBe(false);
+    }
   });
 
   it("a resume's facts keep only what something reads: an older stored row still parses, and the model is asked for nothing else", () => {

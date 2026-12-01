@@ -109,7 +109,9 @@ describe("public job surfaces: the application form, the sitemap and structured 
     for (const id of ["firstName", "lastName", "email", "resume"]) expect(html.match(new RegExp(`<input id="${id}"[^>]*>`))![0]).toContain("required");
     expect(html.match(/<input id="phone"[^>]*>/)![0]).not.toContain("required");
     expect(html.match(/<input[^>]*type="file"[^>]*>/g)).toHaveLength(1);
-    expect(html).toContain("up to 4 MB without JavaScript");
+    // the label says the size people meet; the smaller limit without JavaScript is said by its own message when it is met (1 December 2026)
+    expect(html).toContain('<label for="resume">Resume (PDF, Word, or text; up to 8 MB)</label>');
+    expect(html).not.toContain("without JavaScript");
     // each question as the job has it: Yes and No, the job's own choices, or a number with its unit and limits
     expect(html).toContain('<legend class="question-legend"><span class="q-num" aria-hidden="true">01</span>Do you hold an active CA RDH license?<span class="req"> (required)</span></legend><small id="q_license-why">The employer needs it by law.</small>');
     for (const value of ["yes", "no"]) expect(html).toMatch(new RegExp(`<input type="radio" name="q_license" value="${value}" required[^>]*>`));

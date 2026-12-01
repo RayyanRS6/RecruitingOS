@@ -1,7 +1,6 @@
 import type { EvidenceAssessment, ResumeExtraction, ScreenAssessment, ScreenProgress, ScreenTurn } from "@ros/contracts";
 import type { StructuredRequest } from "@ros/ai";
 import { redactProtected } from "./screening";
-import { namesCredential, plainlyNotHeld } from "./triage";
 
 /**
  * The stand-in AI for a candidate's path: the CV's facts, the CV reading, a turn of the AI interview and its scorecard.
@@ -38,17 +37,15 @@ function parseBracketList(block: string | undefined): Array<{ key: string; text:
 
 /** A line where the candidate says, in their own words, that they do not have something: lapsed, expired, never, do not have. */
 const NOT_MET = /\b(expired|lapsed|no longer (?:hold|have|active)|not (?:licensed|certified|currently licensed)|(?:do|does) not (?:have|hold)|don't (?:have|hold)|never (?:had|held|done|worked))\b/i;
-
-/** "Active CA RDH license" reads as "active CA RDH license" after "your"; an acronym at the start ("RDH license") is left alone. */
-function plainPhrase(s: string): string {
-  return /^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
-}
+/** A line that says something lapsed or is still to come, and does not say plainly they do not have it: not known, as the prompt asks. */
+const LAPSED = /\b(expired|lapsed|pending|not renewed|in progress)\b/i;
+const SAYS_NOT_HELD = /\b(?:(?:do|does) not (?:have|hold)|don't (?:have|hold)|not (?:licensed|certified))\b/i;
 
 /**
  * The CV reading, the way the model is asked to write it: for each must-have and skill, the CV line that shows it,
- * quoted. A line where the candidate says they do not have something is a "no" with that line quoted (for a licence
- * said to be lapsed or pending, "unknown"). A must-have the CV says nothing about is read from the form: a "Yes" or "No"
- * to a question about it, quoted as the whole line. No verdict and no number.
+ * quoted, and nothing else. A line where the candidate says they do not have something is a "no" with that line quoted
+ * (one that says it lapsed or is pending, "unknown"). A must-have the CV says nothing about is read from the form: a
+ * "Yes" or "No" to a question about it, quoted as the whole line. No verdict, no number and no words of its own.
  */
 export function fakeTriageAssess(req: StructuredRequest<unknown>): EvidenceAssessment {
   const sys = req.system.map((b) => b.text).join("\n");
@@ -60,38 +57,19 @@ export function fakeTriageAssess(req: StructuredRequest<unknown>): EvidenceAsses
   const competencies = parseBracketList(sys.match(/Competencies: ([^\n]+)/)?.[1]);
   const lower = text.toLowerCase();
   const lineFor = (tks: string[]) => lines.find((l) => tks.some((t) => l.toLowerCase().includes(t)));
-  const strengths: EvidenceAssessment["strengths"] = [];
-  const concerns: EvidenceAssessment["concerns"] = [];
-  const unknowns: EvidenceAssessment["unknowns"] = [];
   const requirementFindings: EvidenceAssessment["requirementFindings"] = mustHaves.map((m) => {
     const what = m.text.replace(/\(.*\)$/, "").trim().replace(/[.!]+$/, "");
     const tks = tokens(what);
     const hits = tks.filter((t) => lower.includes(t));
     const miss = lines.find((l) => NOT_MET.test(l) && tks.some((t) => l.toLowerCase().includes(t)));
-    if (miss && namesCredential(m.text) && !plainlyNotHeld(miss)) {
-      unknowns.push({ question: `Is your ${plainPhrase(what)} current?`, whyItMatters: "It is a must-have for this job and the resume says it is lapsed or pending." });
-      return { requirementKey: m.key, met: "unknown" as const, evidence: { source: "resume" as const, quote: miss } };
-    }
-    if (miss) {
-      concerns.push({ claim: `Their own words show ${plainPhrase(what)} is not met`, evidence: { source: "resume", quote: miss } });
-      return { requirementKey: m.key, met: "no" as const, evidence: { source: "resume" as const, quote: miss } };
-    }
+    if (miss) return { requirementKey: m.key, met: LAPSED.test(miss) && !SAYS_NOT_HELD.test(miss) ? ("unknown" as const) : ("no" as const), evidence: { source: "resume" as const, quote: miss } };
     const license = /licen/i.test(m.text) && /\b(rdh|rda|license|licensed)\b/i.test(text);
     const met = hits.length >= 2 || license ? "yes" : hits.length === 1 ? "partially" : "unknown";
     const quote = lineFor(hits.length ? hits : tks);
-    if (met !== "unknown") {
-      if (met === "yes" && quote) strengths.push({ claim: `Shows ${what}`, evidence: { source: "resume", quote } });
-      return { requirementKey: m.key, met, evidence: quote ? { source: "resume" as const, quote } : undefined };
-    }
+    if (met !== "unknown") return { requirementKey: m.key, met, evidence: quote ? { source: "resume" as const, quote } : undefined };
     // The CV says nothing about it: a yes or no on the form to a question about it is their own answer, quoted whole.
     const answered = formLines.find((l) => /\?\s+(yes|no)\.?$/i.test(l) && tks.filter((t) => l.toLowerCase().includes(t)).length >= Math.min(2, tks.length));
-    if (answered) {
-      const no = /\?\s+no\.?$/i.test(answered);
-      if (no) concerns.push({ claim: `Answered no about ${plainPhrase(what)}`, evidence: { source: "application", quote: answered } });
-      return { requirementKey: m.key, met: no ? ("no" as const) : ("yes" as const), evidence: { source: "application" as const, quote: answered } };
-    }
-    unknowns.push({ question: `Can you tell me about your ${plainPhrase(what)}?`, whyItMatters: "It is a must-have for this job and the resume does not show it." });
-    concerns.push({ claim: `No evidence of ${plainPhrase(what)} in the resume`, evidence: { source: "resume" } });
+    if (answered) return { requirementKey: m.key, met: /\?\s+no\.?$/i.test(answered) ? ("no" as const) : ("yes" as const), evidence: { source: "application" as const, quote: answered } };
     return { requirementKey: m.key, met: "unknown" as const };
   });
   const competencyFindings: EvidenceAssessment["competencyFindings"] = competencies.map((c) => {
@@ -99,10 +77,7 @@ export function fakeTriageAssess(req: StructuredRequest<unknown>): EvidenceAsses
     const quote = lineFor(hits);
     return { competencyKey: c.key, finding: hits.length >= 2 && quote ? "evidenced" : hits.length === 1 && quote ? "partially_evidenced" : "not_evidenced", evidence: quote && hits.length ? { source: "resume", quote } : undefined };
   });
-  const yes = requirementFindings.filter((r) => r.met === "yes").length;
-  const partial = requirementFindings.filter((r) => r.met === "partially").length;
-  const summary = `${yes} of ${mustHaves.length} must-haves shown${partial ? `, ${partial} partly` : ""}; ${competencyFindings.filter((c) => c.finding === "evidenced").length} of ${competencies.length} skills shown.`;
-  return { summary, strengths, concerns, unknowns, competencyFindings, requirementFindings };
+  return { competencyFindings, requirementFindings };
 }
 
 /**
