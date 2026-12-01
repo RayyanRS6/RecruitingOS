@@ -7,7 +7,7 @@ import { ALWAYS_EMAILED, NotificationKind, UpdateNotificationPreferences, emails
 import { InviteMember, UpdateCompany, UpdateMember } from "./settings";
 import { appPaths } from "../domain/app-paths";
 import { MEMBERSHIP_ROLE_LABEL, MembershipRole, PlatformRole, isOwnerOrAdmin } from "../domain/company";
-import { JobPosts, PostChannel, RolePosts, SHARE_LINE, applyLinkFor, applySourceLabel } from "../domain/publishing";
+import { JobPosts, POST_CHANNEL_HOW, PostChannel, RolePosts, SHARE_LINE, applyLinkFor, applySourceLabel } from "../domain/publishing";
 
 describe("who people are", () => {
   it("a team has owners, admins and members, and nobody else", () => {
@@ -173,6 +173,14 @@ describe("the Share tab's posts and links", () => {
   it("says in plain words why there is no post, and never tells anyone to pay", () => {
     expect(SHARE_LINE.noAi).toBe("Your plan's AI help is used up. You can write these posts yourself.");
     for (const line of Object.values(SHARE_LINE)) expect(line).not.toMatch(/\$|\bdollars?\b|\bcredit\b/i);
+  });
+
+  it("says for each site what makes its Apply button open our form: one short line a post", () => {
+    expect(Object.keys(POST_CHANNEL_HOW)).toEqual(PostChannel.options);
+    expect(POST_CHANNEL_HOW.linkedin).toMatch(/external website.*paste this link/);
+    // Indeed keeps applications unless it switched on an Apply URL for the employer: the line never promises otherwise
+    expect(POST_CHANNEL_HOW.indeed).toMatch(/keeps applications on Indeed unless.*Apply URL.*Ask Indeed/);
+    for (const line of Object.values(POST_CHANNEL_HOW)) expect(line.length).toBeLessThanOrEqual(140);
   });
 });
 

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { EditPost, SharePost, ShareView } from "@ros/contracts";
+import { POST_CHANNEL_HOW, type EditPost, type SharePost, type ShareView } from "@ros/contracts";
 import { Alert, Button, Card, ErrorState, Field, Pill, Skeleton } from "@ros/ui";
 import { api, errorWords } from "../../api/client";
 import { CopyButton } from "../../components/CopyButton";
@@ -34,11 +34,15 @@ export function ShareTab({ roleId }: { roleId: string }) {
 }
 
 /** A link in a read-only box (it selects itself when focused) with its Copy button. */
-function LinkRow({ id, label, url }: { id: string; label: string; url: string }) {
+function LinkRow({ id, label, url, how }: { id: string; label: string; url: string; how?: string }) {
   return (
-    <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-      <Field label={label} htmlFor={id}><input id={id} className="input" readOnly value={url} onFocus={(e) => e.currentTarget.select()} /></Field>
-      <CopyButton text={url} ariaLabel={`Copy: ${label}`} />
+    <div className="stack gap-2">
+      <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+        <Field label={label} htmlFor={id}><input id={id} className="input" readOnly value={url} onFocus={(e) => e.currentTarget.select()} /></Field>
+        <CopyButton text={url} ariaLabel={`Copy: ${label}`} />
+      </div>
+      {/* What to do on that site so its Apply button opens our form: something the person must act on. */}
+      {how ? <p className="small text-ink-2">{how}</p> : null}
     </div>
   );
 }
@@ -95,7 +99,7 @@ function PostCard({ roleId, post, view }: { roleId: string; post: SharePost; vie
           </div>
         )}
         {failure ? <Alert tone="critical">{errorWords(failure)}</Alert> : null}
-        <LinkRow id={`${id}-link`} label={`Apply link for the ${post.label}`} url={post.applyUrl} />
+        <LinkRow id={`${id}-link`} label={`Apply link for the ${post.label}`} url={post.applyUrl} how={POST_CHANNEL_HOW[post.channel]} />
       </div>
     </Card>
   );

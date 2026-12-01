@@ -42,7 +42,7 @@ indeed: a job listing in plain text, in Indeed's usual shape, with these heading
 - What you will do: three to six points from the description, each starting with "- ".
 - What you need: the must-haves, each starting with "- ", in the words given.
 - Pay and schedule: the pay exactly as given (when a pay is given), full or part time, the schedule, the work arrangement, and the benefits when they are given.
-- How to apply: one sentence and the Indeed apply link, exactly as given.
+- How to apply: one sentence asking people to apply on the company's job page, then the apply link for the Indeed post, exactly as given. The link opens the company's own job page: never call it an Indeed link.
 - 150 to 350 words. No hashtags, no emoji.
 
 Rules for both texts:
@@ -54,7 +54,8 @@ Rules for both texts:
 
 export const jobPostsPrompt: PromptDef<JobPostsInput, JobPosts> = {
   key: "job.posts",
-  version: 1,
+  // Version 2 (2 December 2026): the Indeed listing no longer calls the company's own Apply link "this Indeed link".
+  version: 2,
   task: "job.posts",
   agent: "share",
   schema: JobPosts,

@@ -44,6 +44,17 @@ export const PostChannel = z.enum(["linkedin", "indeed"]);
 export type PostChannel = z.infer<typeof PostChannel>;
 export const POST_CHANNEL_LABEL: Record<PostChannel, string> = { linkedin: "LinkedIn post", indeed: "Indeed post" };
 
+/**
+ * What a person must do on each site so that its Apply button opens our application form, shown under that post's Apply
+ * link on the Share tab (2 December 2026). A job posted on LinkedIn's or Indeed's own job board keeps applicants there
+ * unless the company sets this: LinkedIn offers an external website when the job is posted; Indeed switches an
+ * "Apply URL" on for an employer only when asked. Without it only the link inside the post's text leads here.
+ */
+export const POST_CHANNEL_HOW: Record<PostChannel, string> = {
+  linkedin: "Posting it as a LinkedIn job? Choose to send applicants to an external website and paste this link, so Apply opens your form.",
+  indeed: "Indeed keeps applications on Indeed unless it has switched on an Apply URL for your account. Ask Indeed for it, then paste this link.",
+};
+
 export const POST_TEXT_MAX = 8000;
 
 /**

@@ -17,7 +17,7 @@ const GONE = /playbook|benchmark|market pay|ceiling|why (?:you|they) are hiring|
 
 describe("intake.turn: the builder's conversation", () => {
   it("is version 11 on the standard tier's task", () => {
-    expect(intakeTurnPrompt).toMatchObject({ key: "intake.turn", version: 12, task: "intake.turn", agent: "intake" });
+    expect(intakeTurnPrompt).toMatchObject({ key: "intake.turn", version: 13, task: "intake.turn", agent: "intake" });
   });
 
   // Version 11 (28 November 2026, found on the live site) changes no word of the prompt: it changes how the reply is

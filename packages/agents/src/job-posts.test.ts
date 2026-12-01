@@ -43,7 +43,7 @@ describe("the stand-in's posts for a published job", () => {
       "$45–$55 an hour. Full time, Monday to Friday, On site",
       `Apply here: ${JOB_URL}?src=linkedin`,
     ]);
-    expect(fake.calls.at(-1)).toMatchObject({ task: "job.posts", promptKey: "job.posts", promptVersion: 1 });
+    expect(fake.calls.at(-1)).toMatchObject({ task: "job.posts", promptKey: "job.posts", promptVersion: 2 });
   });
 
   it("writes the Indeed listing under its five headings, with the benefits and the Indeed link", async () => {
