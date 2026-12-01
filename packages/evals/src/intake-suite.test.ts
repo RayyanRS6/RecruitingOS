@@ -23,7 +23,7 @@ function standIn() {
   };
   /** The stand-in's job from these answers: as it wrote it, and as the server finishes it. */
   const written = async (c: IntakeCase, answers: Partial<IntakeFacts> = c.facts ?? {}) => {
-    const { ctx } = intakeContextOf(c, { ...EMPTY_FACTS, ...answers }, c.ownerMessages.map((content) => ({ role: "owner" as const, content, at: "2026-11-18T12:00:00.000Z", kind: "text" as const })));
+    const { ctx } = intakeContextOf({ ...EMPTY_FACTS, ...answers }, c.ownerMessages.map((content) => ({ role: "owner" as const, content, at: "2026-11-18T12:00:00.000Z", kind: "text" as const })));
     const r = await callPrompt(rt, intakeCompilePrompt, ctx, { companyId: null });
     if (r.result.kind !== "ok") throw new Error(`the stand-in did not write a job: ${r.result.kind}`);
     const draft = r.result.output;

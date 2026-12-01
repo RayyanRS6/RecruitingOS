@@ -34,7 +34,8 @@ test.describe("the whole hire", () => {
     const [anaName, benName, calName] = [ana, ben, cal].map((who) => `${who.first} ${who.last}`);
 
     // ---- 1. Three people apply, the weakest resume first, so the order on the list is the score's and not the day's ----------
-    const c = await applyThroughTheForm(browser, base, job.jobUrl, cal);
+    // Cal answers the form's license question as he would: No, as his resume says (the form's answer settles a must-have)
+    const c = await applyThroughTheForm(browser, base, job.jobUrl, cal, { "CA RDH license": "No" });
     await c.context.close();
     const b = await applyThroughTheForm(browser, base, job.jobUrl, ben);
     await b.context.close();
@@ -52,7 +53,7 @@ test.describe("the whole hire", () => {
     expect(order, "everyone is listed once").toHaveLength(3);
     expect(order.map((name) => resume[name]), "the list is in the score's order, highest first").toEqual([...order.map((name) => resume[name])].sort((x, y) => y - x));
     expect(order[0], "everything the job asks for is shown on her resume").toBe(anaName);
-    expect(order[2], "his resume says he does not hold the license").toBe(calName);
+    expect(order[2], "he answered No to the license on the form, as his resume says").toBe(calName);
     expect(resume[anaName]).toBeGreaterThan(resume[calName]);
     await expect(candidateRow(page, anaName).locator(".score-band")).toHaveText(/^(Very high|High|Medium|Low)$/);
     await expectAccessible(page, "the candidates, ranked");

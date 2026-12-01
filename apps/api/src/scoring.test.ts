@@ -141,9 +141,9 @@ describe("the resume score of a job's candidates", () => {
     const { requirements } = held.cvScore;
     expect(cvScoreOf(requirements.map(({ findingLabel: _label, weightPct: _weight, ...r }) => r))).toEqual(held.cvScore);
     expect((await list("new")).rows.find((r) => r.id === ids.Held)?.cvScore).toEqual(cvScoreSummary(held.cvScore));
-    // the reading as stored is findings and words: no verdict, number or recommendation was asked for or kept
+    // the reading as stored is findings only (1 December 2026): no words, verdict, number or recommendation was asked for or kept
     const [reading] = await readingsOf("Held");
-    expect(Object.keys(reading.result).sort()).toEqual(["competencyFindings", "concerns", "requirementFindings", "strengths", "summary", "unknowns"]);
+    expect(Object.keys(reading.result).sort()).toEqual(["competencyFindings", "requirementFindings"]);
     expect(reading.packetVersion).toBe(1);
     // and nothing of a stored verdict is sent to a screen
     expect(JSON.stringify([held, await list("new")])).not.toMatch(/"(?:overall|recommendation|confidence|fit|closerLook|needsCloserLook|secondaryScore)"\s*:/);

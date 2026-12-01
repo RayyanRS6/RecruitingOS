@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FormQuestion } from "./apply-questions";
+import { WrittenFormQuestion } from "./apply-questions";
 import { Actor } from "./common";
 import type { LegalCheck, PublishCheck } from "./publishing";
 import { COMPETENCIES_MAX, CommunicationPolicy, Competency, CompensationBasis, EmploymentType, PacketDescription, PacketRequirements, PacketScreening, PayOrigin, type DraftRolePacket, type PacketFlag } from "./role-packet";
@@ -269,7 +269,7 @@ export const WrittenJob = z.object({
   requirements: PacketRequirements,
   competencies: z.array(Competency).max(COMPETENCIES_MAX).default([]),
   screening: PacketScreening,
-  formQuestions: z.array(FormQuestion).max(40).default([]),
+  formQuestions: z.array(WrittenFormQuestion).max(40).default([]),
   communication: CommunicationPolicy.pick({ tone: true, companyBlurb: true, candidateMayBeTold: true }),
   /** What the assistant assumed, in plain sentences for the owner. */
   assumptions: z.array(z.string()).default([]),

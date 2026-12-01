@@ -1,13 +1,13 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { CHAT_SECTION_LABEL, CHAT_WRAP_KEY, CHAT_WRAP_QUESTION, SCREEN_ACTIVE_STATUSES, TEXT_SCREENS, appPaths, hasCheckedQuote, readStoredPacket, requirementFinding, type Actor, type ChatItem, type ChatPlan, type EvidenceAssessment, type ReviewItem, type RolePacket, type ScreenAssessment, type ScreeningQuestion, type ScreenProgress, type ScreenTranscriptEntry, type ScreenTurn, type TapAnswer, type TapFormat } from "@ros/contracts";
+import { CHAT_SECTION_LABEL, CHAT_WRAP_KEY, CHAT_WRAP_QUESTION, SCREEN_ACTIVE_STATUSES, TEXT_SCREENS, appPaths, hasCheckedQuote, mustHavesOnTheForm, readStoredPacket, requirementFinding, type Actor, type ChatItem, type ChatPlan, type EvidenceAssessment, type ReviewItem, type RolePacket, type ScreenAssessment, type ScreeningQuestion, type ScreenProgress, type ScreenTranscriptEntry, type ScreenTurn, type TapAnswer, type TapFormat } from "@ros/contracts";
 import { outOfCredit, runPromptDetached, runPromptsDetached, screenAssessPrompt, screenTurnPrompt, type AiRuntime, type ChatPromptContext, type RunMeta, type RunOutcome, type ScorecardContext, type ScreenContext } from "@ros/ai";
-import { REACH_A_PERSON_LINE, buildChatPlan, chatMoveStays, chatNextMove, emit, entitlements, errorForLog, formAnswerSentences, formAnswersOf, jobNoticesFor, noticesFor, notify, payShown, saysNotDone, screenAnswersSent, syncChatPlan, tapAnswerText, tapEcho, tapFormatFor, transition, type ChatMove } from "@ros/core";
+import { REACH_A_PERSON_LINE, buildChatPlan, chatMoveStays, chatNextMove, emit, entitlements, errorForLog, formAnswersOf, jobNoticesFor, noticesFor, notify, payShown, saysNotDone, screenAnswersSent, syncChatPlan, tapAnswerText, tapEcho, tapFormatFor, transition, type ChatMove } from "@ros/core";
 import { applications, assessments, candidates, companies, randomToken, rolePackets, roles, screens, withPlatform, withTenant, type Db, type Queryable } from "@ros/db";
 import { resumeAsWeWriteIt } from "./assistant-words";
 import type { Integrations } from "@ros/integrations";
 import { unfairQuestion } from "./fair-question";
 import { SCORING_VIEW_VERSION, restoreQuotes, scoringView, withoutPlaceholders, type ScoringView } from "./scoring-view";
-import { TRIAGE_READINGS, checkedClaims, credentialFinding, formAnswerLines, formAnswerSaysNotHeld, jobWords, linkReadingRuns, middle, namesCredential, sentenceAround } from "./triage";
+import { TRIAGE_READINGS, checkedClaims, formAnswerLines, jobWords, linkReadingRuns, middle } from "./triage";
 
 /**
  * The AI interview ("screen" in code): a web chat a shortlisted candidate does from an emailed link. This file is the
@@ -188,15 +188,14 @@ export function nextQuestion(packet: RolePacket, progress: ScreenProgress, answe
  * (`currentTapFormat`), a posted tap (`tapWords`) and "Check your answers" (`reviewItems`) all ask here, so the buttons
  * a candidate sees are the ones the code takes.
  * - One of the job's interview questions goes by its kind and its words (`tapFormatFor`).
- * - A must-have the chat asks about (`plan` says which questions those are) goes by the must-have, as its question does
- *   (`gapQuestion`): one that names a licence, certificate, permit or registration is asked "… Do you have it?", and
- *   "Yes" or "No" is its whole answer (`ladderApplies`), so it offers the two buttons. Any other is asked about from
- *   their own work and offers none: a tapped "No" would stand as a "no" for a skill.
+ * - A must-have the chat asks about (`plan` says which questions those are) is asked about from their own work
+ *   (`gapQuestion`) and offers no buttons: a tapped "No" would stand as a "no" for it. The yes/no must-haves (a licence,
+ *   a card, the right to work) are the application form's to ask, once (`mustHavesOnTheForm`), never the chat's.
  * `packet`: the chat's own (`chatPacket`), which keeps the job's must-haves.
  */
 function chatTapFormat(packet: RolePacket, plan: ChatPlan | null | undefined, question: ScreeningQuestion): TapFormat | null {
   const item = plan?.items.find((i) => i.key === question.key);
-  if (item?.kind === "gap") return ladderApplies(packet, item) ? null : { kind: "yes_no" };
+  if (item?.kind === "gap") return null;
   return tapFormatFor(question, packet.compensation);
 }
 
@@ -273,13 +272,13 @@ export const CHAT_LADDER_QUESTION: Readonly<Record<"push" | "analog" | "smaller"
 
 /**
  * What the chat says about a must-have the CV does not show: always true, whether or not it is on the CV in other words.
- * A licence, certificate, permit or registration (`namesCredential`, the scorecard's own test for one) is held or it is
- * not, so it is asked as a plain yes or no, once (`ladderApplies`), with Yes and No to tap (`chatTapFormat`); anything
- * else is asked about from their own work.
+ * It is asked about from their own work, as every item of the chat is about what the person has done. The yes/no
+ * must-haves (a licence, a card, the right to work) are never here: the application form asks those, once
+ * (`mustHavesOnTheForm`).
  */
 export function gapQuestion(text: string): string {
   const need = text.trim().replace(/[.!?]+$/, "");
-  return namesCredential(text) ? `This is one of the things the job needs: ${need}. Do you have it?` : `This is one of the things the job needs: ${need}. What can you tell me about it from your own work?`;
+  return `This is one of the things the job needs: ${need}. What can you tell me about it from your own work?`;
 }
 
 /** What the chat says at its end, after the close: what happens next, and that nothing is sent before the candidate sends it. */
@@ -294,66 +293,28 @@ export function chatClosingMessage(closing: string | null | undefined, companyNa
 }
 
 /**
- * The candidate's answers to the application form's yes-or-no questions, each as the sentence the CV reading was given
- * and may quote ("Do you hold an active CA RDH license? No."). `packet`: the version they applied to, whose form they
- * answered. A choice or a number is left out: only a yes or a no leaves nothing more to ask (`answeredNoOnTheForm`).
- */
-export function yesNoFormAnswers(packet: Pick<RolePacket, "formQuestions">, app: Pick<ApplicationRow, "answers">): string[] {
-  const closed = new Set(packet.formQuestions.filter((q) => q.kind === "yes_no").map((q) => q.key));
-  return formAnswerSentences(packet.formQuestions, formAnswersOf(app.answers)).filter((s) => closed.has(s.key)).map((s) => s.sentence);
-}
-
-/** A text as the quote check compares it: spacing and case aside. */
-const plainText = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
-
-/**
- * Whether the candidate already said "no" about a must-have on the application form, in answer to one of its yes-or-no
- * questions (`yesNoFormAnswers`): the form asked about it and they answered, so the chat does not ask again. The stored
- * CV reading holds the one link between a question of the form and a must-have (no key ties the two, and none is guessed
- * from their words): its finding's evidence names the application as its source, and its quote, which the code checked,
- * stands in one of those answers. Two findings count:
- * - "no": the reading found the must-have not met on that answer;
- * - "unknown", for a must-have that names a licence, certificate, permit or registration (`credential`), where the
- *   answer says, read with its question, that they do not hold it (`formAnswerSaysNotHeld`: "Do you hold a current CPR
- *   certificate? No."). The licence rule reads a "no" to holding a *current*, *active* or *valid* one as not known,
- *   because a lapsed one is not current either (`credentialFinding`), and a job's own form mostly asks in those words.
- *   The form asked what the chat would ask ("… Do you have it?") all the same, and they answered it (seen on the live
- *   site on 25 November 2026: the plan kept the certificate, and the counter said "of 8" for the 7 questions asked).
- * A must-have stays in the plan whenever that link is not there: the finding rests on the resume, or is "partially"
- * (their answer covers part of it), or is "unknown" on any other answer or for anything that is not a credential (their
- * answer did not settle it), or its quote did not pass the check. A "yes" on such a quote is shown already, and is not
- * asked about either (`chatGaps`).
- */
-function answeredNoOnTheForm(found: EvidenceAssessment["requirementFindings"][number] | undefined, yesNoAnswers: readonly string[], credential: boolean): boolean {
-  const e = found?.evidence;
-  if (e?.source !== "application" || !hasCheckedQuote(e)) return false;
-  const quote = plainText(e.quote ?? "");
-  const theirs = yesNoAnswers.filter((answer) => plainText(answer).includes(quote));
-  if (found?.met === "no") return theirs.length > 0;
-  return found?.met === "unknown" && credential && theirs.some(formAnswerSaysNotHeld);
-}
-
-/**
  * The must-haves the chat asks about, in the job's order: those the stored CV reading did not find shown (a "yes" on a
- * checked quote is shown; anything else is not), less any the candidate already answered "no" about on the application
- * form (`answeredNoOnTheForm`; `yesNoAnswers`: their answers to the form's yes-or-no questions, none when left out).
- * Without a reading none is shown. The plan takes at most `CHAT_GAP_LIMIT` of them (`buildChatPlan`).
+ * checked quote is shown; anything else is not), less those the application form asks about (`onTheForm`, from
+ * `mustHavesOnTheForm` of the version they applied to): the form asked, and its answer settled them in the reading
+ * (`settleByForm`), so the chat never asks the same thing again. Without a reading none is shown. The plan takes at most
+ * `CHAT_GAP_LIMIT` of them (`buildChatPlan`).
  */
-export function chatGaps(packet: Pick<RolePacket, "requirements">, reading: Pick<EvidenceAssessment, "requirementFindings"> | null | undefined, yesNoAnswers: readonly string[] = []): string[] {
+export function chatGaps(packet: Pick<RolePacket, "requirements">, reading: Pick<EvidenceAssessment, "requirementFindings"> | null | undefined, onTheForm: ReadonlySet<string> = new Set()): string[] {
   return packet.requirements.mustHaves
     .filter((m) => {
+      if (onTheForm.has(m.key)) return false;
       const found = reading?.requirementFindings?.find((f) => f.requirementKey === m.key);
-      return requirementFinding(found?.met ?? "unknown", hasCheckedQuote(found?.evidence)) !== "shown" && !answeredNoOnTheForm(found, yesNoAnswers, namesCredential(m.text));
+      return requirementFinding(found?.met ?? "unknown", hasCheckedQuote(found?.evidence)) !== "shown";
     })
     .map((m) => m.key);
 }
 
 /**
  * The plan of a chat that starts at `at`: the job's interview questions, then the must-haves to ask about (`chatGaps`).
- * `yesNoAnswers`: the candidate's answers to the form's yes-or-no questions (`yesNoFormAnswers`).
+ * `onTheForm`: the must-haves the application form asks about (`mustHavesOnTheForm`), never asked again.
  */
-export function chatPlanFor(packet: RolePacket, reading: Pick<EvidenceAssessment, "requirementFindings"> | null | undefined, at: string, yesNoAnswers: readonly string[] = []): ChatPlan {
-  return buildChatPlan({ questions: packet.screening.questions.map((q) => q.key), gaps: chatGaps(packet, reading, yesNoAnswers), at });
+export function chatPlanFor(packet: RolePacket, reading: Pick<EvidenceAssessment, "requirementFindings"> | null | undefined, at: string, onTheForm: ReadonlySet<string> = new Set()): ChatPlan {
+  return buildChatPlan({ questions: packet.screening.questions.map((q) => q.key), gaps: chatGaps(packet, reading, onTheForm), at });
 }
 
 /**
@@ -380,12 +341,10 @@ export function chatPacket(packet: RolePacket, progress: Pick<ScreenProgress, "c
 
 /**
  * Whether "No" climbs the ladder for an item, and a vague reply gets its one push: a must-have, or an open question of
- * the job's. A yes-or-no question takes its answer as it is, and so does a must-have that names a licence, certificate,
- * permit or registration (`namesCredential`): they hold it or they do not, so the chat asks about it once and never for
- * "something similar" or "a small moment" of it. `packet`: the chat's own (`chatPacket`), which keeps the job's must-haves.
+ * the job's. A yes-or-no question takes its answer as it is. `packet`: the chat's own (`chatPacket`).
  */
 function ladderApplies(packet: Pick<RolePacket, "requirements" | "screening">, item: Pick<ChatItem, "key" | "kind">): boolean {
-  if (item.kind === "gap") return !namesCredential(packet.requirements.mustHaves.find((m) => m.key === item.key)?.text ?? "");
+  if (item.kind === "gap") return true;
   const q = packet.screening.questions.find((x) => x.key === item.key);
   return !!q && (q.kind === "skills" || q.kind === "behavioral");
 }
@@ -1025,7 +984,7 @@ export async function startScreenConversation(q: Queryable, deps: Pick<ScreenDep
   const opened = screen.transcript.find((t) => t.role === "assistant");
   if (opened) return { ok: true, message: opened.content };
   const now = nowOf(deps).toISOString();
-  const planned: ScreenProgress = { ...screen.progress, chat: chatPlanFor(b.rolePacket, b.reading, now, yesNoFormAnswers(b.appliedPacket, app)) };
+  const planned: ScreenProgress = { ...screen.progress, chat: chatPlanFor(b.rolePacket, b.reading, now, mustHavesOnTheForm(b.appliedPacket.formQuestions)) };
   const first = nextQuestion(chatPacket(b.rolePacket, planned), planned, screen.answers);
   if (!first) return { ok: false, message: null };
   const content = chatOpening({ firstName: candidate.firstName, cv: cvLinesOf(app.extraction), question: first.question });
@@ -1591,9 +1550,6 @@ export function scorecardReadings(readings: ReadonlyArray<RunOutcome<ScreenAsses
  * - a question the candidate skipped, or gave no answer to, is not known, whatever the model wrote;
  * - a quote that is not in what the candidate sent is taken off; "yes" with no checked quote counts as "partially", and
  *   "no" stands only on their own checked words, otherwise it is not known;
- * - the licence rule (`credentialFinding`), for a question about a must-have that names a licence, certificate, permit
- *   or registration, read from the candidate's line around the quote: "no" only when they say plainly they do not hold
- *   it, whatever the model answered; lapsed, expired, pending or unclear is not known;
  * - a strength or a concern whose quote is not theirs is dropped (`checkedClaims`).
  * Shared with the evals (packages/evals), so they check exactly what the app does after the model has answered.
  */
@@ -1607,8 +1563,7 @@ export function scorecardOutcome(output: ScreenAssessment, view: Pick<ScoringVie
     const answered = screen.answers[a.key] !== undefined;
     if (!f) return { questionKey: a.key, finding: "", meetsModelAnswer: "unknown" };
     const quote = f.evidence?.quote?.trim() && saidByCandidate(f.evidence.quote, candidateText) ? f.evidence.quote : null;
-    const read = f.meetsModelAnswer === "yes" && !quote ? "partially" : f.meetsModelAnswer === "no" && !quote ? "unknown" : f.meetsModelAnswer;
-    const meets = quote && a.mustHave && namesCredential(a.mustHave) ? credentialFinding(read, sentenceAround(quote, candidateText) ?? quote, a.mustHave) : read;
+    const meets = f.meetsModelAnswer === "yes" && !quote ? "partially" : f.meetsModelAnswer === "no" && !quote ? "unknown" : f.meetsModelAnswer;
     return { questionKey: a.key, finding: f.finding, meetsModelAnswer: answered ? meets : "unknown", ...(quote ? { evidence: { source: "screen" as const, quote } } : {}) };
   });
   const inSource = (e: { quote?: string }) => saidByCandidate(e.quote ?? "", candidateText);

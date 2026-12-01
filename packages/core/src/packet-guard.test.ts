@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RolePacket, type Actor, type DraftRolePacket } from "@ros/contracts";
-import { PROXY_RULES, formQuestionProblems, guardPacket, normalizeCriterion, questionCheck, screenCriterion, screenDealBreaker, uniqueKeys, unresolvedFlags, wordingProblems } from "./packet-guard";
+import { PROXY_RULES, formQuestionProblems, guardPacket, linkedOnce, normalizeCriterion, questionCheck, screenCriterion, screenDealBreaker, uniqueKeys, unresolvedFlags, wordingProblems } from "./packet-guard";
 
 /** A small valid job record; each test changes what it is about. */
 function packet(over: (p: RolePacket) => void = () => {}): RolePacket {
@@ -88,6 +88,30 @@ describe("the guard's fixed rules", () => {
     expect([kept.requirements.mustHaves, kept.competencies, kept.screening.questions].map((l) => l.map((i) => i.key))).toEqual([["license"], ["c1", "c2", "c3"], ["q0", "q1", "q2"]]);
     expect(uniqueKeys([{ key: "a" }, { key: "a_2" }, { key: "a" }, { key: "a" }]).map((i) => i.key)).toEqual(["a", "a_2", "a_3", "a_4"]);
     expect(uniqueKeys([])).toEqual([]);
+  });
+
+  it("keeps one link from a yes/no form question to each must-have the job has, and drops every other link", () => {
+    const links = (qs: ReadonlyArray<{ mustHaveKey?: string }>) => qs.map((q) => q.mustHaveKey ?? null);
+    const asked = [
+      { kind: "yes_no", key: "a", mustHaveKey: "license" },
+      { kind: "yes_no", key: "b", mustHaveKey: "license" },
+      { kind: "yes_no", key: "c", mustHaveKey: "forklift_card" },
+      { kind: "choice", key: "d", mustHaveKey: "license" },
+      { kind: "yes_no", key: "e" },
+    ];
+    const kept = linkedOnce(asked, [{ key: "license" }]);
+    expect(links(kept)).toEqual(["license", null, null, null, null]);
+    expect(kept.map((q) => q.key)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(linkedOnce([], [{ key: "license" }])).toEqual([]);
+    // saving the job applies it
+    const saved = guardPacket(packet((x) => {
+      x.formQuestions = [
+        { kind: "yes_no", key: "fq_license", question: "Do you hold a current California dental hygiene license?", required: true, mustHaveKey: "license" },
+        { kind: "yes_no", key: "fq_again", question: "Is that license active today?", required: true, mustHaveKey: "license" },
+        { kind: "yes_no", key: "fq_gone", question: "Can you work Saturdays?", required: true, mustHaveKey: "saturdays" },
+      ];
+    }), ctx).packet;
+    expect(saved.formQuestions.map((q) => (q.kind === "yes_no" ? q.mustHaveKey ?? null : null))).toEqual(["license", null, null]);
   });
 
   it("names a flag by its item's own key, so a phrase in each of two items that came with one key is flagged in both", () => {

@@ -45,11 +45,12 @@ const ReadingWords = {
 
 /**
  * The CV reading (AI task `triage.assess`): one finding per must-have and per skill of the job, each with the quote it
- * rests on, and the words. The model writes no number, no verdict and no recommendation: the CV score is worked out in
- * code from these findings (`cvScoreOf`). A stored reading from before carries more fields; they are dropped on parse.
+ * rests on, and nothing else. The model writes no number, no verdict, no recommendation and, since 1 December 2026, no
+ * words of its own (a summary, strengths, concerns, open questions): taken from one of the three readings, they had
+ * contradicted the findings the score is made of. The CV score is worked out in code from the findings (`cvScoreOf`).
+ * A stored reading from before carries more fields, the words among them; they are dropped on parse.
  */
 export const EvidenceAssessment = z.object({
-  ...ReadingWords,
   competencyFindings: z.array(z.object({
     competencyKey: z.string(),
     finding: z.enum(["evidenced", "partially_evidenced", "not_evidenced", "contradicted"]),

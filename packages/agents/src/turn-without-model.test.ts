@@ -82,11 +82,13 @@ describe("a turn with no model", () => {
     expect(turn("No.")!.turn.answerRecorded?.answer).toBe("No.");
   });
 
-  it("a plain No about a licence the job needs is its answer, as with the model: recorded, and the next question follows a plain Thanks", () => {
+  // Since 1 December 2026 a must-have that names a licence is read as any other: the application form asks a licence,
+  // once, and the chat never treats a must-have otherwise by its words.
+  it("a plain No about a must-have that names a licence is read as about any other: nothing recorded, settled as not known", () => {
     const transcript = [asked("q1"), said("No, I haven't.")];
     const r = turnWithoutModel({ packet: packetWith("Active CA RDH license"), progress: progress({ chat: plan("gap") }), answers: {}, transcript, latest: "No, I haven't." })!;
-    expect(r.turn.answerRecorded).toEqual({ questionKey: "q1", answer: "No, I haven't.", complete: true });
-    expect(r.move).toEqual({ key: "q1", move: "covered" });
-    expect(r.turn.messageToCandidate).toBe(`Thanks.\n\n${Q2.question}`);
+    expect(r.turn.answerRecorded).toBeNull();
+    expect(r.move).toEqual({ key: "q1", move: "unknown" });
+    expect(r.turn.messageToCandidate).toBe(`${CHAT_CALM_LINE}\n\n${Q2.question}`);
   });
 });

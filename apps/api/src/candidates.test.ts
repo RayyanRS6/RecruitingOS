@@ -106,7 +106,8 @@ describe("a job's candidates", () => {
     const ada = await panel("Ada");
     expect(ada).toMatchObject({ id: ids.Ada, role: { id: roleId, title: "Dental Assistant", status: "open" }, candidate: { firstName: "Ada", lastName: "Tester", name: "Ada Tester", email: "ada@people.test" }, stage: "triaged", tab: "new", label: "New", sourceLabel: "Job page", aiInterview: null, toldState: null, toldAt: null });
     expect(ada.cv).toMatchObject({ filename: "resume.txt", status: "clean", statusLabel: expect.any(String), hasText: true });
-    expect(ada.cvReview?.summary).toEqual(expect.any(String));
+    // the resume reading's whole say is the requirement list with its quotes: no written review beside it (1 December 2026)
+    expect(ada).not.toHaveProperty("cvReview");
     const viewed = await container.db.select().from(auditRecords).where(and(eq(auditRecords.companyId, companyId), eq(auditRecords.action, "candidate.viewed")));
     expect(viewed.length).toBeGreaterThanOrEqual(1);
   });

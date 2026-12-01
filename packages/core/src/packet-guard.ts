@@ -498,6 +498,25 @@ export function uniqueKeys<T extends { key: string }>(items: readonly T[]): T[] 
   });
 }
 
+/**
+ * The form's questions with each must-have named by one of them at most (`mustHaveKey`): a link to a must-have the job
+ * does not have (deleted, or never there), or to one an earlier question already names, is taken off. The answer to a
+ * linked question settles its must-have, so two answers must never speak for one.
+ */
+export function linkedOnce<Q extends { kind: string; mustHaveKey?: string }>(questions: readonly Q[], mustHaves: ReadonlyArray<{ key: string }>): Q[] {
+  const exists = new Set(mustHaves.map((m) => m.key));
+  const named = new Set<string>();
+  return questions.map((q) => {
+    if (!q.mustHaveKey) return q;
+    if (q.kind === "yes_no" && exists.has(q.mustHaveKey) && !named.has(q.mustHaveKey)) {
+      named.add(q.mustHaveKey);
+      return q;
+    }
+    const { mustHaveKey: _taken, ...rest } = q;
+    return rest as Q;
+  });
+}
+
 /** Runs every guarantee above; returns the packet as it must be saved, its flags (also on `provenance.flags`) and what was changed. */
 export function guardPacket<T extends DraftRolePacket>(input: T, ctx: GuardContext): GuardResult<T> {
   const packet = structuredClone(input) as T;
@@ -560,7 +579,7 @@ export function guardPacket<T extends DraftRolePacket>(input: T, ctx: GuardConte
   packet.requirements.niceToHaves = uniqueKeys(packet.requirements.niceToHaves);
   packet.competencies = uniqueKeys(packet.competencies);
   packet.screening.questions = uniqueKeys(packet.screening.questions);
-  packet.formQuestions = uniqueKeys(packet.formQuestions);
+  packet.formQuestions = linkedOnce(uniqueKeys(packet.formQuestions), packet.requirements.mustHaves);
 
   const declinedRules = new Set(declined.map((d) => d.rule).filter((r): r is string => !!r));
   const flags: PacketFlag[] = [];
