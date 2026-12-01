@@ -76,7 +76,7 @@ describe("a job's Share tab", () => {
     // one call of the posts stage, recorded like every other call, and the version it was written from
     const runs = await container.db.select().from(aiRuns).where(and(eq(aiRuns.companyId, co.id), eq(aiRuns.task, "job.posts")));
     expect(runs).toHaveLength(1);
-    expect(runs[0]).toMatchObject({ promptKey: "job.posts", promptVersion: 1, agent: "share", status: "ok" });
+    expect(runs[0]).toMatchObject({ promptKey: "job.posts", promptVersion: 2, agent: "share", status: "ok" });
     const [stored] = await container.db.select({ posts: roles.posts }).from(roles).where(eq(roles.id, roleId));
     expect(stored.posts).toMatchObject({ state: "ready", version: 1 });
     // anyone on the team reads the tab

@@ -22,8 +22,8 @@ const system = jobPostsPrompt.system(input()).map((b) => b.text).join("\n");
 const user = (over: Partial<JobPostsInput> = {}) => jobPostsPrompt.messages(input(over))[0].content;
 
 describe("job.posts: the LinkedIn post and the Indeed listing of a published job", () => {
-  it("is version 1, its own stage, on the standard tier: Haiku 5.5", () => {
-    expect(jobPostsPrompt).toMatchObject({ key: "job.posts", version: 1, task: "job.posts", agent: "share" });
+  it("is version 2, its own stage, on the standard tier: Haiku 5.5", () => {
+    expect(jobPostsPrompt).toMatchObject({ key: "job.posts", version: 2, task: "job.posts", agent: "share" });
     expect(TASK_TIER["job.posts"]).toBe("standard");
     expect(modelForTask("job.posts", modelTableFromEnv({}))).toBe("claude-haiku-5-5");
   });
@@ -72,6 +72,8 @@ describe("job.posts: the LinkedIn post and the Indeed listing of a published job
     for (const phrase of ["recent graduates", "digital natives", "native English speaker", "criminal record"]) expect(system).toContain(phrase);
     expect(system).toMatch(/Never state a pay figure other than the pay given\. When no pay is given, state none\./);
     expect(system).toMatch(/Each text carries its own apply link once, exactly as given, and no other link\./);
+    // the Apply link is the company's own job page, so the Indeed listing never calls it an Indeed link
+    expect(system).toMatch(/How to apply: one sentence asking people to apply on the company's job page, then the apply link for the Indeed post, exactly as given\. The link opens the company's own job page: never call it an Indeed link\./);
     // nothing in it changes with the job, so it is cached whole
     expect(jobPostsPrompt.system(input())).toEqual([{ text: system, cache: true }]);
     expect(jobPostsPrompt.system(input({ title: "Office Manager", pay: null }))[0].text).toBe(system);
