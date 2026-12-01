@@ -49,6 +49,8 @@ export function postFailures(channel: PostChannel, text: string, c: Pick<PostsCa
   if (times !== 1) f.push(`${what} carries its Apply link ${times === 0 ? "nowhere" : `${times} times`}; once expected`);
   const others = [...new Set((text.match(/https?:\/\/[^\s)>\]"']+/g) ?? []).map((url) => url.replace(/[.,;:!?]+$/, "")).filter((url) => url !== own))];
   if (others.length) f.push(`${what} carries another link: ${others.join(", ")}`);
+  // the Apply link opens the company's own job page: on the live site an Indeed listing read "Apply through this Indeed link" (2 December 2026)
+  if (/\b(indeed|linkedin) link\b/i.test(text)) f.push(`${what} calls the company's own Apply link an Indeed or LinkedIn link`);
   if (c.job.pay && c.compensation) {
     const said = amountsIn(text);
     if (![c.compensation.min, c.compensation.max].every((amount) => said.includes(amount))) f.push(`${what} does not show the pay (${c.job.pay})`);
