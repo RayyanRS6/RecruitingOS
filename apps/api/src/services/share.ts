@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { jobPostsPrompt, outOfCredit, runPromptDetached, type AiRuntime, type JobPostsInput } from "@ros/ai";
-import { EMPLOYMENT_TYPE_LABEL, POST_CHANNEL_LABEL, POST_TEXT_MAX, PostChannel, REMOTE_POLICY_LABEL, RolePacket as RolePacketSchema, RolePosts, SHARE_LINE, applyLinkFor, formatPayRange, type JobPosts, type RolePacket, type ShareView } from "@ros/contracts";
+import { EMPLOYMENT_TYPE_LABEL, LINKEDIN_DESCRIPTION_MIN, LINKEDIN_JOB_LINE, POST_CHANNEL_LABEL, POST_TEXT_MAX, PostChannel, REMOTE_POLICY_LABEL, RolePacket as RolePacketSchema, RolePosts, SHARE_LINE, applyLinkFor, formatPayRange, type Actor, type JobPosts, type LinkedInJobView, type RolePacket, type ShareView } from "@ros/contracts";
 import { aiCreditRoomSoon, aiCreditStanding, benefitsDescriptionFor, jobNoticesFor, payShown, wordingProblems } from "@ros/core";
 import { companies, rolePackets, roles, withTenant, type Db, type Tx } from "@ros/db";
 import type { WorkflowEngine } from "@ros/workflows";
@@ -8,8 +8,9 @@ import type { Env } from "../env";
 import { jobUrls } from "./job-urls";
 
 /**
- * A job's Share tab: the Apply link, and the LinkedIn post and the Indeed listing the AI stage `job.posts` writes from
- * the job's public facts. The company copies them and posts them itself; nothing here reaches LinkedIn or Indeed.
+ * A job's Share tab: the Apply link, the LinkedIn job listing a person approves (it reaches LinkedIn only through our
+ * LinkedIn job list, pages/linkedin-jobs.ts), and the LinkedIn post and the Indeed listing the AI stage `job.posts` writes
+ * from the job's public facts. The company copies the posts and posts them itself.
  *
  * The posts are written by a queued job, never inside a request: when the job is published, when a saved edit changes
  * what the job page says, and when a person presses "Write again" on one post, which replaces that post and leaves the
@@ -32,15 +33,56 @@ function storedPosts(role: Pick<RoleRow, "posts">): RolePosts | null {
   return posts.success ? posts.data : null;
 }
 
+/** The job's current version, as the job page shows it; null when there is none or it cannot be read. */
+export async function currentPacketOf(tx: Tx, roleId: string): Promise<RolePacket | null> {
+  const [row] = await tx.select({ packet: rolePackets.packet }).from(roles).innerJoin(rolePackets, and(eq(rolePackets.roleId, roles.id), eq(rolePackets.version, roles.currentPacketVersion))).where(eq(roles.id, roleId)).limit(1);
+  const packet = RolePacketSchema.safeParse(row?.packet);
+  return packet.success ? packet.data : null;
+}
+
+/** Whether LinkedIn takes the job's description: LinkedIn refuses one shorter than `LINKEDIN_DESCRIPTION_MIN` characters. */
+export function linkedinTakesDescription(packet: Pick<RolePacket, "description">): boolean {
+  return packet.description.publicJobDescription.trim().length >= LINKEDIN_DESCRIPTION_MIN;
+}
+
+/**
+ * The LinkedIn job listing on the Share tab: what LinkedIn gets for the job, in the job page's own words (the description
+ * is the job page's too), whether a person approved it, and the one line that applies. Null while the job is not public.
+ */
+function linkedinJobView(input: { role: Pick<RoleRow, "status" | "acceptingApplications">; posts: RolePosts | null; packet: RolePacket | null; company: Pick<CompanyRow, "name" | "locations" | "settings"> | undefined; jobUrl: string }): LinkedInJobView | null {
+  const { role, posts, packet, company } = input;
+  if ((role.status !== "open" && role.status !== "paused") || !packet || !company) return null;
+  const facts = jobFacts(packet, company);
+  const approval = posts?.linkedinJob ?? null;
+  const takes = linkedinTakesDescription(packet);
+  const taking = role.status === "open" && role.acceptingApplications;
+  return {
+    approved: !!approval,
+    approvedAt: approval?.at ?? null,
+    facts: [
+      { label: "Company", value: company.name },
+      { label: "Job", value: facts.title },
+      { label: "Place", value: facts.places.join("; ") || "United States" },
+      { label: "Workplace", value: facts.workArrangement },
+      { label: "Job type", value: facts.employmentType },
+      { label: "Pay", value: facts.pay ?? "Not shown" },
+      { label: "Apply", value: applyLinkFor(input.jobUrl, "linkedin") },
+    ],
+    line: !takes ? LINKEDIN_JOB_LINE.tooShort : approval ? (taking ? LINKEDIN_JOB_LINE.approved : LINKEDIN_JOB_LINE.notTaking) : null,
+    mayApprove: !approval && takes,
+  };
+}
+
 /** GET /roles/:id/share. Null when the job is not this company's. */
 export async function shareView(tx: Tx, env: Pick<Env, "JOBS_BASE_URL">, roleId: string): Promise<ShareView | null> {
-  const [role] = await tx.select({ id: roles.id, companyId: roles.companyId, status: roles.status, posts: roles.posts }).from(roles).where(eq(roles.id, roleId)).limit(1);
+  const [role] = await tx.select({ id: roles.id, companyId: roles.companyId, status: roles.status, acceptingApplications: roles.acceptingApplications, posts: roles.posts }).from(roles).where(eq(roles.id, roleId)).limit(1);
   if (!role) return null;
-  const [company] = await tx.select({ slug: companies.slug }).from(companies).where(eq(companies.id, role.companyId)).limit(1);
+  const [company] = await tx.select({ slug: companies.slug, name: companies.name, locations: companies.locations, settings: companies.settings }).from(companies).where(eq(companies.id, role.companyId)).limit(1);
   const jobUrl = jobUrls(env, { slug: company?.slug ?? "", roleId: role.id }).job;
   const isPublic = role.status === "open" || role.status === "paused";
   const posts = storedPosts(role);
   const state = posts?.state ?? null;
+  const packet = isPublic ? await currentPacketOf(tx, role.id) : null;
   return {
     roleId: role.id,
     jobUrl,
@@ -56,7 +98,20 @@ export async function shareView(tx: Tx, env: Pick<Env, "JOBS_BASE_URL">, roleId:
       writtenAt: posts?.[channel]?.writtenAt ?? null,
       applyUrl: applyLinkFor(jobUrl, channel),
     })),
+    linkedinJob: linkedinJobView({ role, posts, packet, company, jobUrl }),
   };
+}
+
+/**
+ * PUT /roles/:id/linkedin-job: a person approves the job for our LinkedIn job list, stamped with who and when, or takes
+ * it off. Says whether anything changed; approving an approved job keeps the first approval.
+ */
+export async function setLinkedInJob(tx: Tx, input: { role: Pick<RoleRow, "id" | "posts">; approved: boolean; actor: Actor; now: Date }): Promise<boolean> {
+  const posts = storedPosts(input.role) ?? { linkedin: null, indeed: null, state: "ready" as const, version: null, linkedinJob: null };
+  if (!!posts.linkedinJob === input.approved) return false;
+  const linkedinJob = input.approved ? { at: input.now.toISOString(), by: input.actor } : null;
+  await tx.update(roles).set({ posts: { ...posts, linkedinJob } }).where(eq(roles.id, input.role.id));
+  return true;
 }
 
 /**
@@ -65,7 +120,7 @@ export async function shareView(tx: Tx, env: Pick<Env, "JOBS_BASE_URL">, roleId:
  */
 export async function queuePosts(tx: Tx, engine: WorkflowEngine, role: Pick<RoleRow, "id" | "companyId" | "posts">, only?: PostChannel): Promise<void> {
   const posts = storedPosts(role);
-  await tx.update(roles).set({ posts: { linkedin: posts?.linkedin ?? null, indeed: posts?.indeed ?? null, version: posts?.version ?? null, state: "writing" } }).where(eq(roles.id, role.id));
+  await tx.update(roles).set({ posts: { linkedin: posts?.linkedin ?? null, indeed: posts?.indeed ?? null, version: posts?.version ?? null, linkedinJob: posts?.linkedinJob ?? null, state: "writing" } }).where(eq(roles.id, role.id));
   await engine.enqueue(tx, { kind: POSTS_JOB_KIND, payload: { companyId: role.companyId, roleId: role.id, ...(only ? { only } : {}) }, maxAttempts: POSTS_TRIES });
 }
 
@@ -99,7 +154,7 @@ export async function rewritePostsAfterEdit(tx: Tx, engine: WorkflowEngine, inpu
 
 /** PUT /roles/:id/share/:channel: a person's own words for one post, kept from every automatic rewrite. */
 export async function savePost(tx: Tx, input: { role: Pick<RoleRow, "id" | "posts">; channel: PostChannel; text: string; now: Date }): Promise<void> {
-  const posts = storedPosts(input.role) ?? { linkedin: null, indeed: null, state: "ready" as const, version: null };
+  const posts = storedPosts(input.role) ?? { linkedin: null, indeed: null, state: "ready" as const, version: null, linkedinJob: null };
   await tx.update(roles).set({ posts: { ...posts, [input.channel]: { text: input.text, edited: true, writtenAt: input.now.toISOString() } } }).where(eq(roles.id, input.role.id));
 }
 
@@ -109,7 +164,7 @@ export async function savePost(tx: Tx, input: { role: Pick<RoleRow, "id" | "post
  */
 export async function requestRewrite(tx: Tx, engine: WorkflowEngine, input: { role: Pick<RoleRow, "id" | "companyId" | "posts">; channel: PostChannel; now: Date }): Promise<void> {
   if ((await aiCreditStanding(tx, input.role.companyId, { now: input.now, settled: true }))?.usedUp) {
-    const posts = storedPosts(input.role) ?? { linkedin: null, indeed: null, version: null };
+    const posts = storedPosts(input.role) ?? { linkedin: null, indeed: null, version: null, linkedinJob: null };
     await tx.update(roles).set({ posts: { ...posts, state: "no_ai" } }).where(eq(roles.id, input.role.id));
     return;
   }
@@ -172,7 +227,7 @@ async function storeWritten(db: Db, asked: Asked, written: Written): Promise<voi
   await withTenant(db, asked.companyId, async (tx) => {
     const [role] = await tx.select({ id: roles.id, posts: roles.posts }).from(roles).where(eq(roles.id, asked.roleId)).limit(1).for("update");
     if (!role) return;
-    const had = storedPosts(role) ?? { linkedin: null, indeed: null, version: null };
+    const had = storedPosts(role) ?? { linkedin: null, indeed: null, version: null, linkedinJob: null };
     if (written.state !== "ready") {
       await tx.update(roles).set({ posts: { ...had, state: written.state } }).where(eq(roles.id, role.id));
       return;

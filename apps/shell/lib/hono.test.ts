@@ -33,10 +33,15 @@ describe("the Next.js shell mounts the Hono application", () => {
     expect(robots.status).toBe(200);
     // Hono's robots file; outside the production deployment it keeps every crawler out and names no sitemap (GAP3-3)
     expect(await robots.text()).toBe("User-agent: *\nDisallow: /\n");
+    // and so is our LinkedIn job list
+    const linkedin = await honoHandler(new Request("http://localhost:3000/linkedin-jobs.xml"));
+    expect(linkedin.status).toBe(200);
+    expect(linkedin.headers.get("content-type")).toContain("xml");
+    expect(await linkedin.text()).toContain("<source>");
   });
 
   it("every mounted path exports the HTTP methods Next.js expects, and the mounts are exactly the ones the API still serves", async () => {
-    const mounted = ["api/[[...route]]", "careers/[[...route]]", "c/[[...route]]", "files/[[...route]]", "webhooks/[[...route]]", "dev/[[...route]]", "privacy", "healthz", "sitemap.xml", "robots.txt"];
+    const mounted = ["api/[[...route]]", "careers/[[...route]]", "c/[[...route]]", "files/[[...route]]", "webhooks/[[...route]]", "dev/[[...route]]", "privacy", "healthz", "sitemap.xml", "robots.txt", "linkedin-jobs.xml"];
     for (const p of mounted) {
       const mod = (await import(`../app/${p}/route`)) as Record<string, unknown>;
       for (const m of ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]) expect(typeof mod[m], `${p} ${m}`).toBe("function");
@@ -51,7 +56,7 @@ describe("the Next.js shell mounts the Hono application", () => {
   it("the application's content-security middleware leaves every mounted Hono path alone and still covers the pages", async () => {
     const { config } = (await import("../middleware")) as { config: { matcher: string[] } };
     const covered = new RegExp(`^${config.matcher[0]}$`);
-    for (const path of ["/sitemap.xml", "/robots.txt", "/files/put/x", "/careers/brightline", "/c/status/x", "/api/v1/auth/me", "/webhooks/postmark/bounces", "/dev/outbox", "/healthz", "/privacy", "/fonts/ibm-plex-sans-latin-400-normal.woff2"]) expect(covered.test(path), path).toBe(false);
+    for (const path of ["/sitemap.xml", "/robots.txt", "/linkedin-jobs.xml", "/files/put/x", "/careers/brightline", "/c/status/x", "/api/v1/auth/me", "/webhooks/postmark/bounces", "/dev/outbox", "/healthz", "/privacy", "/fonts/ibm-plex-sans-latin-400-normal.woff2"]) expect(covered.test(path), path).toBe(false);
     for (const path of ["/", "/roles/123", "/admin", "/about", "/setup", "/fontsize"]) expect(covered.test(path), path).toBe(true);
     // /admin/privacy is a page of the application, not the mounted /privacy; an address of a removed mount is a page like any other (the not-found page)
     for (const path of ["/admin/privacy", "/admin/system", "/a/abcdefghijkl", "/feeds/jobs.xml"]) expect(covered.test(path), path).toBe(true);

@@ -18,7 +18,7 @@ const MARKS = Object.values(M);
 const leaks = (text: string) => MARKS.filter((m) => text.toLowerCase().includes(m.toLowerCase()));
 
 /** Routes outside the team's API, each for a reason: a candidate's own pages behind their own token, the public pages, and machines. */
-const NOT_THE_TEAMS = /^\/(c|careers|privacy|files|webhooks|dev)(\/|$)|^\/(healthz|sitemap\.xml|robots\.txt)$/;
+const NOT_THE_TEAMS = /^\/(c|careers|privacy|files|webhooks|dev)(\/|$)|^\/(healthz|sitemap\.xml|robots\.txt|linkedin-jobs\.xml)$/;
 
 type Ids = { company: string; role: string; locked: string; lockedDoc: string; visible: string; visibleDoc: string; session: string; run: string; request: string };
 
