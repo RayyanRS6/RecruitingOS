@@ -25,6 +25,7 @@ import { appHealthWatch } from "./maintenance";
 import { redactString } from "@ros/core";
 import { candidatePages } from "./pages/candidate";
 import { draftPreviewPages, rolePreviewPages } from "./pages/preview";
+import { linkedinJobsPages } from "./pages/linkedin-jobs";
 import { sitemapPages } from "./pages/sitemap";
 import { fileRoutes } from "./routes/files";
 import { homeRoutes } from "./routes/home";
@@ -146,6 +147,8 @@ export function createApp(container: Container, opts: { healthCacheMs?: number }
   app.route("/", privacyRequestPages);
   // The sitemap and robots: pages/sitemap.ts.
   app.route("/", sitemapPages);
+  // Our LinkedIn job list: pages/linkedin-jobs.ts.
+  app.route("/", linkedinJobsPages);
 
   /** Development only: what the fake email adapter would have sent (magic links, acknowledgments). */
   if (container.env.NODE_ENV !== "production" && container.integrations.email instanceof FakeEmailAdapter) {

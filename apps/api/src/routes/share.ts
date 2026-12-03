@@ -1,17 +1,18 @@
 import { Hono } from "hono";
 import { eq } from "drizzle-orm";
-import { EditPost, PostChannel, SHARE_LINE, type ShareView } from "@ros/contracts";
-import { assertCan } from "@ros/core";
+import { EditPost, LINKEDIN_JOB_LINE, PostChannel, SHARE_LINE, SetLinkedInJob, type ShareView } from "@ros/contracts";
+import { assertCan, emit } from "@ros/core";
 import { roles, withTenant, type Tx } from "@ros/db";
 import type { Container } from "../container";
 import { HttpError } from "../middleware/errors";
-import { requireTenant, type Vars } from "../middleware/session";
-import { requestRewrite, savePost, shareView } from "../services/share";
+import { actorOf, requireTenant, type Vars } from "../middleware/session";
+import { currentPacketOf, linkedinTakesDescription, requestRewrite, savePost, setLinkedInJob, shareView } from "../services/share";
 import { jobId } from "./roles";
 
 /**
- * A job's Share tab (services/share.ts): the Apply link and the LinkedIn and Indeed posts. Anyone on the team reads it;
- * whoever may edit the job may put their own words in a post or ask for it to be written again.
+ * A job's Share tab (services/share.ts): the Apply link, the LinkedIn job listing and the LinkedIn and Indeed posts.
+ * Anyone on the team reads it; whoever may edit the job may approve it for LinkedIn or take it off, put their own words in
+ * a post, or ask for it to be written again.
  */
 export const shareRoutes = new Hono<Vars>();
 
@@ -44,6 +45,32 @@ shareRoutes.get("/:id/share", requireTenant, async (c) => {
   const id = jobId(c.req.param("id"));
   const container = c.get("container");
   return c.json(await withTenant(container.db, t.companyId, (tx) => viewOf(tx, container, id)));
+});
+
+/**
+ * Approve the job for our LinkedIn job list, or take it off (domain/publishing.ts, `LinkedInApproval`). Whoever may edit
+ * the job may do either, on a job whose page is public; a description LinkedIn would refuse is refused here with the
+ * tab's own line. Each change is one event.
+ */
+shareRoutes.put("/:id/linkedin-job", requireTenant, async (c) => {
+  const t = c.get("tenant")!;
+  assertCan(t.role, "packet.edit");
+  const id = jobId(c.req.param("id"));
+  const body = SetLinkedInJob.parse(await c.req.json());
+  const container = c.get("container");
+  const actor = actorOf(c);
+  const view = await withTenant(container.db, t.companyId, async (tx) => {
+    const role = await publicJob(tx, id);
+    if (body.approved) {
+      const packet = await currentPacketOf(tx, id);
+      if (!packet || !linkedinTakesDescription(packet)) throw new HttpError(409, "linkedin_description_short", LINKEDIN_JOB_LINE.tooShort);
+    }
+    if (await setLinkedInJob(tx, { role, approved: body.approved, actor, now: container.engine.clock() })) {
+      await emit(tx, { type: body.approved ? "role.linkedin_approved" : "role.linkedin_withdrawn", companyId: t.companyId, actor, subject: { type: "role", id }, payload: {} });
+    }
+    return viewOf(tx, container, id);
+  });
+  return c.json(view);
 });
 
 /** A person's own words for one post. They stay until that post's own "Write again". */

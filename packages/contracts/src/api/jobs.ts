@@ -314,7 +314,18 @@ export type SharePost = { channel: PostChannel; label: string; text: string | nu
  * line to show for `no_ai` and `failed`, null otherwise. `public`: false while the job page cannot be opened by
  * candidates, with `notPublicLine` saying why (a draft, or a closed job).
  */
-export type ShareView = { roleId: string; jobUrl: string; public: boolean; notPublicLine: string | null; state: PostsState | null; stateLine: string | null; posts: SharePost[] };
+export type ShareView = { roleId: string; jobUrl: string; public: boolean; notPublicLine: string | null; state: PostsState | null; stateLine: string | null; posts: SharePost[]; linkedinJob: LinkedInJobView | null };
+
+/**
+ * The LinkedIn job listing on the Share tab (domain/publishing.ts, `LinkedInApproval`): what LinkedIn gets, as label and
+ * value, whether a person approved it, and the one line that applies (`LINKEDIN_JOB_LINE`). `mayApprove`: Approve can be
+ * pressed now. Null while the job is not public (a draft, or a closed job).
+ */
+export type LinkedInJobView = { approved: boolean; approvedAt: string | null; facts: Array<{ label: string; value: string }>; line: string | null; mayApprove: boolean };
+
+/** PUT /api/v1/roles/:id/linkedin-job: approve the job for our LinkedIn job list, or take it off. */
+export const SetLinkedInJob = z.object({ approved: z.boolean() }).strict();
+export type SetLinkedInJob = z.infer<typeof SetLinkedInJob>;
 
 /** PUT /api/v1/roles/:id/share/:channel: a person's own words for one post. An automatic rewrite never replaces them. */
 export const EditPost = z.object({ text: z.string().trim().min(1, "Write the post first.").max(POST_TEXT_MAX) }).strict();

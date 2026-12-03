@@ -1241,7 +1241,7 @@ const OUTSIDE_THE_WALL: Outside[] = [
   { routes: ["GET /files/get/:token"], allow: [403], why: "A grant for one object: this is none." },
   { routes: ["GET /c/link-request", "POST /c/link-request", "GET /c/privacy-request", "POST /c/privacy-request"], allow: [200, 400], why: "A candidate's forms: empty, they ask again." },
   { routes: ["GET /c/privacy-request/verify/:token", "POST /c/privacy-request/verify"], allow: [410], why: "The confirmation link of a privacy request: this is none." },
-  { routes: ["GET /privacy", "GET /healthz", "GET /sitemap.xml", "GET /robots.txt"], allow: [200], why: "Public, for everyone: read for the markers; the sitemap names live companies only." },
+  { routes: ["GET /privacy", "GET /healthz", "GET /sitemap.xml", "GET /robots.txt", "GET /linkedin-jobs.xml"], allow: [200], why: "Public, for everyone: read for the markers; the sitemap and the LinkedIn job list name live companies only." },
   { routes: ["POST /api/csp-report"], allow: [204], why: "A browser's report: it reads nothing." },
   // Machines, by their own secrets, and the session is not read.
   { routes: /^POST \/webhooks\//, allow: [200, 400, 401, 403], why: "Providers' webhooks; an empty delivery changes nothing." },
@@ -1355,8 +1355,8 @@ const MARK = {
   removedPerson: "Zqremovedpersonmark",
 };
 const MARKS = Object.values(MARK);
-/** A live company's careers pages and the sitemap are for everyone: they hold its name and its jobs' titles, and never a candidate. */
-const PUBLIC_PAGES = /^(GET|POST) \/careers\/|^GET \/sitemap\.xml$/;
+/** A live company's careers pages, the sitemap and the LinkedIn job list are for everyone: they hold its name and its jobs' titles, and never a candidate. */
+const PUBLIC_PAGES = /^(GET|POST) \/careers\/|^GET \/(sitemap|linkedin-jobs)\.xml$/;
 const PUBLIC_MARKS: readonly string[] = [MARK.otherName, MARK.otherRole];
 
 /**
