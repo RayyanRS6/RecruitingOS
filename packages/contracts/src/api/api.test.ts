@@ -166,7 +166,11 @@ describe("the Share tab's posts and links", () => {
 
   it("stores the two texts, whether a person edited each, and where the writing stands", () => {
     expect(JobPosts.safeParse({ linkedin: "We are hiring.", indeed: "" }).success).toBe(false);
-    expect(RolePosts.parse({ state: "writing" })).toEqual({ linkedin: null, indeed: null, state: "writing", version: null });
+    expect(RolePosts.parse({ state: "writing" })).toEqual({ linkedin: null, indeed: null, state: "writing", version: null, linkedinJob: null });
+    // a person's approval for the LinkedIn job list is kept with who and when
+    const approval = { at: "2026-12-04T03:00:00.000Z", by: { kind: "user", id: "u1" } };
+    expect(RolePosts.parse({ state: "ready", linkedinJob: approval }).linkedinJob).toEqual(approval);
+    expect(RolePosts.safeParse({ state: "ready", linkedinJob: { at: "2026-12-04T03:00:00.000Z" } }).success).toBe(false);
     expect(RolePosts.parse({ linkedin: { text: "We are hiring.", writtenAt: "2026-11-18T10:00:00.000Z" }, indeed: null, state: "ready", version: 2 }).linkedin).toEqual({ text: "We are hiring.", edited: false, writtenAt: "2026-11-18T10:00:00.000Z" });
   });
 

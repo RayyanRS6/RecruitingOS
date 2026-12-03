@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { POST_CHANNEL_HOW, type EditPost, type SharePost, type ShareView } from "@ros/contracts";
+import { POST_CHANNEL_HOW, type EditPost, type LinkedInJobView, type SetLinkedInJob, type SharePost, type ShareView } from "@ros/contracts";
 import { Alert, Button, Card, ErrorState, Field, Pill, Skeleton } from "@ros/ui";
 import { api, errorWords } from "../../api/client";
 import { CopyButton } from "../../components/CopyButton";
@@ -10,7 +10,7 @@ import { postBox, postPlaceholder, shareRefresh } from "../../jobs";
 import { toast } from "../../toast";
 
 /**
- * A job's Share tab: the Apply link (the job page's address) with Copy, then the LinkedIn post and the Indeed post,
+ * A job's Share tab: the Apply link (the job page's address) with Copy, the LinkedIn job listing to approve, then the LinkedIn post and the Indeed post,
  * each in a box a person can change, with Copy, "Write again" and the Apply link that post should carry. The posts are
  * written in the background after a job is published, so the tab asks again every few seconds while they are on their
  * way. The server says in one line when there is nothing to share (a job not published yet, a closed job, whose page
@@ -28,8 +28,42 @@ export function ShareTab({ roleId }: { roleId: string }) {
       <Card title="Apply link">
         <LinkRow id="apply-link" label="Apply link" url={view.jobUrl} />
       </Card>
+      {view.linkedinJob ? <LinkedInJobCard roleId={roleId} job={view.linkedinJob} /> : null}
       {view.posts.map((post) => <PostCard key={post.channel} roleId={roleId} post={post} view={view} />)}
     </div>
+  );
+}
+
+/**
+ * The LinkedIn job listing: what LinkedIn gets, as the server words it, then Approve, or "Take off LinkedIn" once it is
+ * approved. The server says in one line what happens next, or why Approve cannot be pressed.
+ */
+function LinkedInJobCard({ roleId, job }: { roleId: string; job: LinkedInJobView }) {
+  const qc = useQueryClient();
+  const set = useMutation({
+    mutationFn: (approved: boolean) => api.put<ShareView>(`/api/v1/roles/${roleId}/linkedin-job`, { approved } satisfies SetLinkedInJob),
+    onSuccess: (next, approved) => {
+      qc.setQueryData(["share", roleId], next);
+      toast(approved ? "Approved for LinkedIn." : "Taken off LinkedIn.");
+    },
+  });
+  return (
+    <Card title="LinkedIn job listing" aside={job.approved ? <Pill size="sm" tone="good">Approved</Pill> : null}>
+      <div className="stack gap-4">
+        <dl className="glance">
+          {job.facts.map((f) => <Fragment key={f.label}><dt>{f.label}</dt><dd className="wrap-anywhere">{f.value}</dd></Fragment>)}
+        </dl>
+        {job.line ? <p className="small text-ink-2">{job.line}</p> : null}
+        <div className="row">
+          {job.approved ? (
+            <Button size="sm" loading={set.isPending} onClick={() => set.mutate(false)}>Take off LinkedIn</Button>
+          ) : (
+            <Button size="sm" variant="primary" icon="check" loading={set.isPending} disabled={!job.mayApprove} onClick={() => set.mutate(true)}>Approve for LinkedIn</Button>
+          )}
+        </div>
+        {set.error ? <Alert tone="critical">{errorWords(set.error)}</Alert> : null}
+      </div>
+    </Card>
   );
 }
 

@@ -12,7 +12,7 @@ process.env.ROS_MIGRATIONS_DIR ??= join(repoRoot, "packages", "db", "migrations"
  * single routes exactly. Hono sets those responses' headers itself, and Next.js keeps a configured header over the one a
  * route sets, so a header meant for the application's pages must not reach them.
  */
-const appPages = "/((?!(?:api|c|careers|files|webhooks|dev)(?:/|$)|(?:privacy|healthz|sitemap\\.xml|robots\\.txt)$).*)";
+const appPages = "/((?!(?:api|c|careers|files|webhooks|dev)(?:/|$)|(?:privacy|healthz|sitemap\\.xml|robots\\.txt|linkedin-jobs\\.xml)$).*)";
 
 /**
  * The addresses of pages that are gone, each sent to the nearest page that exists, so a bookmark or a link in an older

@@ -249,13 +249,19 @@ describe("a job's page", () => {
         { channel: "linkedin", label: "LinkedIn post", text: "We are hiring a dental assistant in Irvine.", edited: false, writtenAt: "2026-11-10T16:00:00.000Z", applyUrl: "https://jobs.test/careers/bright/jobs/r1?src=linkedin" },
         { channel: "indeed", label: "Indeed post", text: "Dental Assistant, Irvine, CA. $24 to $28 an hour.", edited: true, writtenAt: "2026-11-10T16:00:00.000Z", applyUrl: "https://jobs.test/careers/bright/jobs/r1?src=indeed" },
       ],
+      linkedinJob: linkedinJob(),
+      ...over,
+    });
+    const linkedinJob = (over: Partial<NonNullable<ShareView["linkedinJob"]>> = {}): NonNullable<ShareView["linkedinJob"]> => ({
+      approved: false, approvedAt: null, line: null, mayApprove: true,
+      facts: [{ label: "Company", value: "Bright Dental" }, { label: "Job", value: "Dental Assistant" }, { label: "Pay", value: "$24–$28 an hour" }, { label: "Apply", value: "https://jobs.test/careers/bright/jobs/r1?src=linkedin" }],
       ...over,
     });
     const tab = (view: ShareView) => draw(jobDetail("r1", "open"), "owner", "tab=share", [[["share", "r1"], view]]);
 
     it("has the Apply link with Copy, then each post in a box with Copy and Write again, and the link that post should carry", () => {
       const html = tab(share());
-      expect([...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1])).toEqual(["Apply link", "LinkedIn post", "Indeed post"]);
+      expect([...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1])).toEqual(["Apply link", "LinkedIn job listing", "LinkedIn post", "Indeed post"]);
       expect(html).toContain('<input id="apply-link" class="input" readOnly="" value="https://jobs.test/careers/bright/jobs/r1"/>');
       expect(html).toMatch(/<textarea id="post-linkedin"[^>]*>We are hiring a dental assistant in Irvine\.<\/textarea>/);
       expect(html).toContain('value="https://jobs.test/careers/bright/jobs/r1?src=linkedin"');
@@ -275,8 +281,26 @@ describe("a job's page", () => {
       expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Copy the LinkedIn post"|<button[^>]*aria-label="Copy the LinkedIn post"[^>]*disabled=""/);
     });
 
+    it("shows what LinkedIn gets with Approve, then Approved with the server's line and Take off LinkedIn", () => {
+      const before = tab(share());
+      expect(text(before)).toContain("Company Bright Dental");
+      expect(text(before)).toContain("Apply https://jobs.test/careers/bright/jobs/r1?src=linkedin");
+      expect(before).toMatch(/<button type="button" class="btn primary sm"[^>]*>.*Approve for LinkedIn<\/button>/);
+      expect(before).not.toContain("Take off LinkedIn");
+      const after = tab(share({ linkedinJob: linkedinJob({ approved: true, approvedAt: "2026-12-04T03:00:00.000Z", mayApprove: false, line: "Approved. It goes on LinkedIn under your company's name once LinkedIn picks up our job list." }) }));
+      expect(text(after)).toContain("Approved. It goes on LinkedIn under your company's name once LinkedIn picks up our job list.");
+      expect(after).toContain(">Take off LinkedIn</button>");
+      expect(after).not.toContain("Approve for LinkedIn");
+      // a description LinkedIn would refuse: the server's line, and Approve greyed
+      const short = tab(share({ linkedinJob: linkedinJob({ mayApprove: false, line: "LinkedIn needs a job description of at least 100 characters. Edit the job to add more." }) }));
+      expect(text(short)).toContain("LinkedIn needs a job description of at least 100 characters.");
+      expect(short).toMatch(/<button[^>]*disabled=""[^>]*>.*Approve for LinkedIn<\/button>/);
+      // no listing on a job that is not public
+      expect(tab(share({ linkedinJob: null }))).not.toContain("LinkedIn job listing");
+    });
+
     it("shows the API's own line when the job page is not public, or the posts could not be written", () => {
-      expect(text(tab(share({ public: false, notPublicLine: "Publish the job to share it.", state: null, posts: [] })))).toContain("Publish the job to share it.");
+      expect(text(tab(share({ public: false, notPublicLine: "Publish the job to share it.", state: null, posts: [], linkedinJob: null })))).toContain("Publish the job to share it.");
       expect(text(tab(share({ state: "failed", stateLine: "The posts could not be written. Press Write again, or write your own." })))).toContain("The posts could not be written. Press Write again, or write your own.");
     });
   });

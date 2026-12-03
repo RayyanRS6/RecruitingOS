@@ -13,9 +13,10 @@ export const EventType = z.enum([
   // person, the job written, a draft taken over or set aside, the draft published as a job, a flagged phrase kept.
   "intake.started", "intake.turn_completed", "intake.answered", "intake.pay_confirmed", "intake.drafted", "intake.taken_over", "intake.abandoned", "intake.compiled", "packet.flag_kept",
   // Jobs: created and opened by publishing, a new version saved by an edit, paused, resumed, closed; applications
-  // stopped by the closing date and taken again; the closing date set, changed or taken off.
+  // stopped by the closing date and taken again; the closing date set, changed or taken off; a person approved the job
+  // for our LinkedIn job list, or took it off.
   "role.created", "role_packet.approved", "role_packet.edited", "role.opened", "role.paused", "role.resumed", "role.closed",
-  "role.applications_closed", "role.applications_reopened", "role.closing_date_set",
+  "role.applications_closed", "role.applications_reopened", "role.closing_date_set", "role.linkedin_approved", "role.linkedin_withdrawn",
   // Applying: an application and its CV file.
   "application.received", "application.acknowledged", "application.duplicate_detected", "candidate.created",
   "document.upload_authorized", "document.upload_used", "document.uploaded", "document.validated", "document.rejected", "document.deleted",

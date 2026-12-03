@@ -1,11 +1,12 @@
 import { z } from "zod";
-import { CalendarDate } from "./common";
+import { Actor, CalendarDate } from "./common";
 import { AI_HELP_LINE } from "./plans";
 
 /**
  * Publishing a job, and what the company shares. A person on the team (owner, admin or member) publishes with one
  * button once the checks below pass: the job opens, and its job page and the careers page are public at once. Nobody
- * else approves it. The company then posts on LinkedIn and Indeed itself, with our job page as the Apply link.
+ * else approves it. On the Share tab the company approves the job for our LinkedIn job list, and it can post on LinkedIn and
+ * Indeed itself, with our job page as the Apply link.
  */
 
 /* ------------------------------------------------------------------------------------------------------------ */
@@ -90,6 +91,30 @@ export const SHARE_LINE = {
   closed: "This job is closed. Its job page says so and takes no applications.",
 } as const;
 
+/* ------------------------------------------------------------------------------------------------------------ */
+/* The LinkedIn job listing.                                                                                      */
+/* ------------------------------------------------------------------------------------------------------------ */
+
+/**
+ * The LinkedIn job listing (4 December 2026, the owner's flow): on the Share tab a person sees what LinkedIn gets for the
+ * job and presses Approve. An approved job that takes applications is in our LinkedIn job list (`/linkedin-jobs.xml`,
+ * apps/api/src/pages/linkedin-jobs.ts), which LinkedIn reads once it has accepted us as a job-list partner and shows under
+ * the company's own name. Its Apply button opens our job page (`?src=linkedin`), so the candidate answers the company's
+ * questions on our form. Nothing else is sent to LinkedIn, and no AI writes anything for it.
+ */
+export const LinkedInApproval = z.object({ at: z.string(), by: Actor });
+export type LinkedInApproval = z.infer<typeof LinkedInApproval>;
+
+/** LinkedIn takes no job whose description is shorter than this. */
+export const LINKEDIN_DESCRIPTION_MIN = 100;
+
+/** The lines the listing's card says. The API sends the one that applies; a screen shows what it gets. */
+export const LINKEDIN_JOB_LINE = {
+  approved: "Approved. It goes on LinkedIn under your company's name once LinkedIn picks up our job list.",
+  notTaking: "Approved. It comes off LinkedIn while the job takes no applications.",
+  tooShort: `LinkedIn needs a job description of at least ${LINKEDIN_DESCRIPTION_MIN} characters. Edit the job to add more.`,
+} as const;
+
 /** The two posts of a job (`roles.posts`): the texts, and where their writing stands. Null on a job never published. */
 export const RolePosts = z.object({
   linkedin: StoredPost.nullable().default(null),
@@ -97,6 +122,8 @@ export const RolePosts = z.object({
   state: PostsState,
   /** The job version the posts were last written from. */
   version: z.number().int().nullable().default(null),
+  /** Who approved the job for our LinkedIn job list, and when; null when nobody did, or it was taken off. */
+  linkedinJob: LinkedInApproval.nullable().default(null),
 });
 export type RolePosts = z.infer<typeof RolePosts>;
 
