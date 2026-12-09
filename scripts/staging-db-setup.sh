@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Recruiting OS: staging database setup, run by the founder in her own Terminal app from the repository root.
+# Jobsy OS: staging database setup, run by the founder in her own Terminal app from the repository root.
 #
 # Safe to run again after an interruption (founder request, 22 Sep 2026): migrations already applied are skipped, a
 # migration that an earlier run left half-applied is completed, the application role passwords are set afresh, the
@@ -40,7 +40,7 @@ done
 export ROS_PROVISION_DELIVERY="$DELIVERY"
 # shellcheck source=scripts/lib/db-owner-url.sh
 . scripts/lib/db-owner-url.sh
-echo "Recruiting OS: staging database setup (${MODE} mode). Safe to run again; every full run sets fresh passwords."
+echo "Jobsy OS: staging database setup (${MODE} mode). Safe to run again; every full run sets fresh passwords."
 [ "$MODE" = "full" ] && { [ "$DELIVERY" = "clipboard" ] && echo "The new connection strings will go to the clipboard for 1Password, one at a time, never shown." || echo "The new connection strings will be shown once (--print)."; }
 echo
 read_owner_url || exit 1

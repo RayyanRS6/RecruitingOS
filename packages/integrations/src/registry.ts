@@ -47,7 +47,7 @@ export function createIntegrations(env: Record<string, string | undefined> = pro
     identity,
     analytics,
     analyticsSalt: env.ANALYTICS_SALT ?? "dev-only-analytics-salt",
-    env: { fromDomain, fromAddress: env.EMAIL_FROM_ADDRESS ?? `updates@${fromDomain}`, replyTo: env.EMAIL_REPLY_TO ?? env.ITS_QUEUE_EMAIL ?? `updates@${fromDomain}`, appBaseUrl, productName: env.PRODUCT_NAME ?? "Recruiting OS" },
+    env: { fromDomain, fromAddress: env.EMAIL_FROM_ADDRESS ?? `updates@${fromDomain}`, replyTo: env.EMAIL_REPLY_TO ?? env.ITS_QUEUE_EMAIL ?? `updates@${fromDomain}`, appBaseUrl, productName: env.PRODUCT_NAME ?? "Jobsy OS" },
     clock: () => new Date(),
     statuses: () => [
       { kind: "email", provider: email.id, status: email.status },

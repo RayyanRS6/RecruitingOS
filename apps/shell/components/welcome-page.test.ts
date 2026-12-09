@@ -117,8 +117,8 @@ describe("the public welcome page", () => {
     expect(text(html)).toContain("never declined automatically");
   });
 
-  it("is titled Recruiting OS, with a description", () => {
-    expect(page.metadata.title).toBe("Recruiting OS");
+  it("is titled Jobsy OS, with a description", () => {
+    expect(page.metadata.title).toBe("Jobsy OS");
     expect(String(page.metadata.description ?? "").length).toBeGreaterThan(40);
   });
 

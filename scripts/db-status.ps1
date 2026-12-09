@@ -1,4 +1,4 @@
-# Recruiting OS: read-only report of the staging or production database, run by the founder in her own PowerShell
+# Jobsy OS: read-only report of the staging or production database, run by the founder in her own PowerShell
 # window from the repository root. The Windows twin of scripts/staging-db-status.sh:
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\db-status.ps1 -Environment production -ProjectRef <ref>
@@ -20,7 +20,7 @@ $ErrorActionPreference = 'Stop'
 $target = Resolve-DbTarget -Environment $Environment -ProjectRef $ProjectRef
 if (-not $target) { exit 1 }
 if (-not (Test-DbTools)) { exit 1 }
-Write-Host "Recruiting OS: $($target.Name) database status (read-only), Supabase project $($target.Ref)."
+Write-Host "Jobsy OS: $($target.Name) database status (read-only), Supabase project $($target.Ref)."
 Write-Host ''
 $owner = Read-OwnerUrl -Target $target
 if (-not $owner) { exit 1 }

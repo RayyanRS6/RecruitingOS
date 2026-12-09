@@ -156,7 +156,7 @@ describe("the LinkedIn job listing", () => {
 });
 
 describe("the LinkedIn job list's words", () => {
-  const env = { JOBS_BASE_URL: "https://jobs.example.test", PRODUCT_NAME: "Recruiting OS" } as Parameters<typeof linkedinJobsXml>[0];
+  const env = { JOBS_BASE_URL: "https://jobs.example.test", PRODUCT_NAME: "Jobsy OS" } as Parameters<typeof linkedinJobsXml>[0];
   const packet = (over: (p: Record<string, any>) => void = () => {}) => {
     const p: Record<string, any> = {
       identity: { title: "Office Assistant", locations: [{ region: "CO", country: "US" }], employmentType: "temporary", remotePolicy: "remote" },
@@ -185,7 +185,7 @@ describe("the LinkedIn job list's words", () => {
     const xml = linkedinJobsXml(env, [listedJob(packet())], new Date("2026-12-04T03:00:00.000Z"));
     expect(xml).toContain("<lastBuildDate>Fri, 04 Dec 2026 03:00:00 GMT</lastBuildDate>");
     expect(xml).toContain("<publisherUrl><![CDATA[https://jobs.example.test]]></publisherUrl>");
-    expect(xml).toContain("<publisher><![CDATA[Recruiting OS]]></publisher>");
+    expect(xml).toContain("<publisher><![CDATA[Jobsy OS]]></publisher>");
     expect(xml).toContain("<expectedJobCount>1</expectedJobCount>");
     expect(xml).toContain("<location><![CDATA[CO]]></location>");
     expect(xml).toContain("<state><![CDATA[CO]]></state>");
@@ -206,6 +206,6 @@ describe("the LinkedIn job list's words", () => {
     expect(xml).not.toContain("<posterEmail>");
     expect(xml).toContain("<jobtype><![CDATA[PART_TIME]]></jobtype>");
     expect(xml).toContain("<amount><![CDATA[24]]></amount>");
-    expect(linkedinJobsXml(env, [], new Date("2026-12-04T03:00:00.000Z"))).toBe('<?xml version="1.0" encoding="UTF-8"?>\n<source>\n  <lastBuildDate>Fri, 04 Dec 2026 03:00:00 GMT</lastBuildDate>\n  <publisherUrl><![CDATA[https://jobs.example.test]]></publisherUrl>\n  <publisher><![CDATA[Recruiting OS]]></publisher>\n  <expectedJobCount>0</expectedJobCount>\n</source>\n');
+    expect(linkedinJobsXml(env, [], new Date("2026-12-04T03:00:00.000Z"))).toBe('<?xml version="1.0" encoding="UTF-8"?>\n<source>\n  <lastBuildDate>Fri, 04 Dec 2026 03:00:00 GMT</lastBuildDate>\n  <publisherUrl><![CDATA[https://jobs.example.test]]></publisherUrl>\n  <publisher><![CDATA[Jobsy OS]]></publisher>\n  <expectedJobCount>0</expectedJobCount>\n</source>\n');
   });
 });

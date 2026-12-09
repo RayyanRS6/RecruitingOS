@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { cx, Icon } from "@ros/ui";
 
 /**
- * The Recruiting OS mark: a tile with three bars (plum, or coral as in the welcome page's footer), then the name with
+ * The Jobsy OS mark: a tile with three bars (plum, or coral as in the welcome page's footer), then the name with
  * "OS" in coral. Used by the rail (and its top bar on phones), the not-found page and the welcome page. `sub` adds a
  * small line under the name; `textClassName` lets the folded rail keep only the tile on screen. Hook-free, so server
  * pages can use it.
@@ -18,7 +18,7 @@ export function BrandMark(props: { sub?: ReactNode; textClassName?: string; tile
       </span>
       <span className={cx("grid min-w-0 text-left leading-tight", props.textClassName)}>
         <span className="truncate font-display text-[19px] font-bold tracking-[-0.02em] text-ink">
-          Recruiting <span className="text-accent">OS</span>
+          Jobsy <span className="text-accent">OS</span>
         </span>
         {props.sub}
       </span>

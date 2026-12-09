@@ -1,6 +1,6 @@
 # Secret scanning configuration (21 Sep, item 7). Extends the default rules; the allowlist names the fake values the
 # tests use on purpose so the scan stays meaningful. Anything else that looks like a credential fails the build.
-title = "recruiting-os"
+title = "jobsy-os"
 
 [extend]
 useDefault = true

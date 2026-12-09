@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { WelcomePage } from "../../../components/welcome/WelcomePage";
 
 export const metadata: Metadata = {
-  title: "Recruiting OS",
+  title: "Jobsy OS",
   description: "An AI recruiting guide for businesses without a recruiter: define the role, make sense of applicants with the evidence beside them, and choose whom to hire yourself.",
 };
 

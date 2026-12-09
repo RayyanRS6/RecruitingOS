@@ -72,7 +72,7 @@ describe("team invitations, members and roles", () => {
     hankLink = body.link;
     const sent = mail().sent.filter((m) => m.to === "hank.manager@teamtest.test");
     expect(sent).toHaveLength(1);
-    expect(sent[0].subject).toBe("Dana Owner invited you to Teamtest Dental on Recruiting OS");
+    expect(sent[0].subject).toBe("Dana Owner invited you to Teamtest Dental on Jobsy OS");
     expect(sent[0].text).toContain("Hi Hank,");
     expect(sent[0].text).toContain("Dana Owner invited you to Teamtest Dental's hiring workspace");
     expect(sent[0].text).toContain("as a member");

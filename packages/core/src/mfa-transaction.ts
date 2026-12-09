@@ -44,6 +44,7 @@ export function newMfaTransactionId(): string {
 }
 
 function deriveKey(secret: string): Buffer {
+  // "recruiting-os" is the product's old name, kept on purpose as the key's salt (as in sealed.ts).
   return Buffer.from(hkdfSync("sha256", secret, "recruiting-os", "mfa-transaction-v1", 32));
 }
 

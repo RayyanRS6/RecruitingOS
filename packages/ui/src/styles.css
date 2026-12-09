@@ -1,5 +1,5 @@
 /*
- * Recruiting OS look (October 2026 redesign): warm paper ground, deep plum ink and buttons, a coral spark, lavender and
+ * Jobsy OS look (October 2026 redesign): warm paper ground, deep plum ink and buttons, a coral spark, lavender and
  * peach tints. Tailwind CSS v4 builds every class the pages use from this one file; the colours live in the custom
  * properties below so light and dark flip by themselves, and only these colours exist (Tailwind's own palette is
  * switched off). Contrast ratios are WCAG 2 figures; tokens.test.ts recomputes them for both themes. The application's

@@ -45,7 +45,7 @@ export type Env = {
   /** The one public address of a deployment. The app, the API, the candidate pages and the webhooks are all served from it (the Next.js shell mounts the API in-process). */
   APP_BASE_URL: string;
   /**
-   * The public job-page host (jobs.identifiedtalent.com once its domain exists): every candidate-facing job URL and
+   * A separate public job-page host, if one is ever attached (none is: jobsyos.com serves everything): every candidate-facing job URL and
    * sitemap entry is built from it. Defaults to APP_BASE_URL, so one host serves everything until the second domain is
    * attached.
    */
@@ -73,7 +73,7 @@ export type Env = {
    */
   EMAIL_PROVIDER: string;
   EMAIL_FROM_DOMAIN: string;
-  /** The single sending address (F6): updates@hire.identifiedtalent.com in production. Display names name the customer's hiring team. */
+  /** The single sending address (F6): updates@jobsyos.com in production. Display names name the customer's hiring team. */
   EMAIL_FROM_ADDRESS: string;
   /** Where candidate replies land: a monitored ITS mailbox (F6). */
   EMAIL_REPLY_TO: string;
@@ -185,7 +185,7 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     EMAIL_FROM_ADDRESS: get("EMAIL_FROM_ADDRESS", `updates@${get("EMAIL_FROM_DOMAIN", "mail.localhost")}`),
     EMAIL_REPLY_TO: get("EMAIL_REPLY_TO", get("ITS_QUEUE_EMAIL", "recruiters@its.localhost")),
     ITS_QUEUE_EMAIL: get("ITS_QUEUE_EMAIL", "recruiters@its.localhost"),
-    PRODUCT_NAME: get("PRODUCT_NAME", "Recruiting OS"),
+    PRODUCT_NAME: get("PRODUCT_NAME", "Jobsy OS"),
     PRIVACY_EMAIL: get("PRIVACY_EMAIL", "privacy@identifiedtalent.com"),
     STORAGE_PROVIDER: get("STORAGE_PROVIDER", "local"),
     RATE_LIMIT_STORE: (() => {

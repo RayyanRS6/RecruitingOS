@@ -7,7 +7,7 @@ For whoever guides the owner one screen at a time. Production exists: read the d
 - **Who does what.** The owner makes every change and types or pastes every secret. The guide gives one screen at a time, with the exact menu and button names, then checks the result (a dashboard read, `/healthz`, a log line, the status report) before the next step.
 - **Secrets never go in chat**, a file, an email or a screenshot. What may be pasted back: the status report, `/healthz` output, log lines, project references and host names.
 - **The repository is public.** Production's identifiers, mailboxes and what a tester or customer is called stay out of it: they are in the owner's private launch to-do document.
-- **Placeholders.** `<host>`: production's web address. `<prod-ref>`: the production Supabase project's reference. `<reply mailbox>`, `<queue mailbox>`, `<privacy mailbox>`, `<test mailbox>`: the platform company's own mailboxes, each read by a named person every business day.
+- **Placeholders.** `<host>`: production's web address, `jobsyos.com` since 10 December 2026 (its DNS is at GoDaddy). `<prod-ref>`: the production Supabase project's reference. `<reply mailbox>`, `<queue mailbox>`, `<privacy mailbox>`, `<test mailbox>`: the platform company's own mailboxes, each read by a named person every business day.
 - **Windows.** Commands run in Windows PowerShell (`powershell.exe`) from the root of an up-to-date checkout of `main`. Where `pnpm.exe` is blocked, install with `node "$env:APPDATA\npm\node_modules\pnpm\bin\pnpm.mjs" install --frozen-lockfile`.
 - **Every variable**, with what production sets on Vercel and on the worker, is in [14-deployment-and-environment.md](../14-deployment-and-environment.md). This runbook does not repeat the list.
 
@@ -48,7 +48,7 @@ One project for production, in the region nearest Vercel's `pdx1` (West US, Oreg
 
 **Microsoft**: one app registration in the platform company's tenant (Entra admin center, **App registrations**).
 
-- Name: `Recruiting OS`, the product name the sign-in page uses (`PRODUCT` in `packages/contracts/src/api/index.ts`), since a company's IT sees it on Microsoft's consent screen.
+- Name: `Jobsy OS`, the product name the sign-in page uses (`PRODUCT` in `packages/contracts/src/api/index.ts`), since a company's IT sees it on Microsoft's consent screen.
 - Supported accounts: **Accounts in any organizational directory**, with **Allow all tenants**. Work and school accounts only: Microsoft's own page refuses a personal Microsoft account, by design, and those people use **Continue with Google**. Redirect URI (Web): `https://<prod-ref>.supabase.co/auth/v1/callback`.
 - **API permissions** (delegated): `openid`, `profile`, `email`, `User.Read`. **Token configuration**: the optional ID-token claims `email` and `xms_edov`.
 - **Certificates & secrets**, **New client secret**: the **Value** into the vault with its expiry date.

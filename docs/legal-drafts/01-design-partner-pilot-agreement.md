@@ -5,7 +5,7 @@
 Between **Identified Talent Solutions** ("ITS") and **[Design Partner legal name]** ("Partner"), effective on the date of the last signature.
 
 ## 1. Purpose and scope
-ITS provides Partner with access to its recruiting software and recruiter support (the "Service") for the purpose of evaluating the Service on real hiring needs during a private pilot. The Service includes: role definition assistance, a hosted careers page and application form, candidate acknowledgment and screening assistance, evidence-based candidate summaries, interview scheduling, and access to ITS recruiters on request.
+ITS provides Partner with access to its recruiting software, Jobsy OS (jobsyos.com), and recruiter support (the "Service") for the purpose of evaluating the Service on real hiring needs during a private pilot. The Service includes: role definition assistance, a hosted careers page and application form, candidate acknowledgment and screening assistance, evidence-based candidate summaries, interview scheduling, and access to ITS recruiters on request.
 
 ## 2. Term
 The pilot runs for [90] days from the effective date and may be extended by written agreement. Either party may end it on [14] days' written notice. Sections 5 to 9 survive.
