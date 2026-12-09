@@ -33,7 +33,7 @@ export const MagicLinkConsume = z.object({ token: z.string().min(10) });
 export type AuthConfig = { mode: string; providers: Array<{ key: string; label: string }>; magicLink: boolean; staffDomains: string[]; signup: SignupConfig };
 
 /** The product's name as the sign-in page's heading writes it, for the sentences below that name it. A rename changes this line and that heading. */
-const PRODUCT = "Recruiting OS";
+const PRODUCT = "Jobsy OS";
 
 /**
  * Why a sign-in was refused, in the words the person reads: one sentence for each code, and each says what to do next.

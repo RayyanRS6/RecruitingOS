@@ -2,7 +2,7 @@
 
 # How [Company] and Identified Talent Solutions handle your information
 
-**Who:** [Company] ("the employer") is hiring for this role. Identified Talent Solutions ("ITS") runs the recruiting software and provides recruiters on the employer's behalf.
+**Who:** [Company] ("the employer") is hiring for this role. Identified Talent Solutions ("ITS") runs the recruiting software Jobsy OS (jobsyos.com) and provides recruiters on the employer's behalf.
 
 **What we collect:** what you give us when you apply (name, contact details, location, resume, answers to job-requirement questions), your replies to screening questions, interview scheduling choices, your text-message preference, and records of the messages we exchange.
 

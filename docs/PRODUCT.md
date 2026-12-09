@@ -1,4 +1,4 @@
-# Recruiting OS: the product
+# Jobsy OS: the product
 
 What the product is, as built. The owner asked for it on 17 and 18 November 2026: "clean, simple, user-friendly", "keep only the features and settings that are actually required", "one clear and consistent system for CV analysis, candidate scoring, and ranking". Decisions marked OWNER are the owner's own words or answers; the rest are the team's. The decisions that sit around the product (sign-in, plans, AI models, hosting, legal) are in [DECISIONS.md](DECISIONS.md).
 

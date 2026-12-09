@@ -428,15 +428,15 @@ describe("staff second factor: enrol, verify, backup, recovery, enforcement", ()
   it("the fake keeps the service's rules: a challenge answers only from the address that made it, and a second factor needs a level-2 token to enrol", async () => {
     const email = "rules@identifiedtalent.com";
     const aal1 = idp().mint({ email, provider: "azure", aal: "aal1" });
-    const enrol = await idp().enrolTotp(aal1, { friendlyName: "Authenticator 1", issuer: "Recruiting OS" });
+    const enrol = await idp().enrolTotp(aal1, { friendlyName: "Authenticator 1", issuer: "Jobsy OS" });
     const ch = await idp().challengeFactor(aal1, enrol.factorId, { ip: "10.0.0.1" });
     await expect(idp().verifyFactor(aal1, { factorId: enrol.factorId, challengeId: ch.challengeId, code: totp(enrol.secret) }, { ip: "10.0.0.2" })).rejects.toMatchObject({ code: "mfa_ip_mismatch" });
     const ch2 = await idp().challengeFactor(aal1, enrol.factorId, { ip: "10.0.0.1" });
     const { accessToken } = await idp().verifyFactor(aal1, { factorId: enrol.factorId, challengeId: ch2.challengeId, code: totp(enrol.secret) }, { ip: "10.0.0.1" });
     expect((await idp().verify(accessToken)).aal).toBe("aal2");
-    await expect(idp().enrolTotp(aal1, { friendlyName: "Authenticator 2", issuer: "Recruiting OS" })).rejects.toMatchObject({ code: "mfa_aal2_required" });
-    await expect(idp().enrolTotp(accessToken, { friendlyName: "Authenticator 1", issuer: "Recruiting OS" })).rejects.toMatchObject({ code: "mfa_factor_conflict" });
-    expect((await idp().enrolTotp(accessToken, { friendlyName: "Authenticator 2", issuer: "Recruiting OS" })).factorId).toBeTruthy();
+    await expect(idp().enrolTotp(aal1, { friendlyName: "Authenticator 2", issuer: "Jobsy OS" })).rejects.toMatchObject({ code: "mfa_aal2_required" });
+    await expect(idp().enrolTotp(accessToken, { friendlyName: "Authenticator 1", issuer: "Jobsy OS" })).rejects.toMatchObject({ code: "mfa_factor_conflict" });
+    expect((await idp().enrolTotp(accessToken, { friendlyName: "Authenticator 2", issuer: "Jobsy OS" })).factorId).toBeTruthy();
     // RFC 6238 test vector: secret 12345678901234567890, time 59 seconds, SHA-1, six digits
     expect(totp("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", new Date(59_000))).toBe("287082");
   });
@@ -458,12 +458,12 @@ describe("staff second factor: enrol, verify, backup, recovery, enforcement", ()
     const p = new SupabaseIdentityProvider({ url: "https://vjuaiyjmtrenbrmujvtc.supabase.co", anonKey: "sb_publishable_test", fetch: fakeFetch });
     const factors = await p.listFactors("eyJaal1");
     expect(factors).toEqual([{ id: "f1", type: "totp", friendlyName: "Authenticator 1", status: "verified", createdAt: "2026-09-22T00:00:00Z" }]);
-    const enrol = await p.enrolTotp("eyJaal1", { friendlyName: "Authenticator 2", issuer: "Recruiting OS" });
+    const enrol = await p.enrolTotp("eyJaal1", { friendlyName: "Authenticator 2", issuer: "Jobsy OS" });
     expect(enrol).toMatchObject({ factorId: "f2", secret: "JBSWY3DPEHPK3PXP", uri: "otpauth://totp/x" });
     // the service's SVG names a pixel size and no viewBox; the page's image box needs one to scale it
     expect(enrol.qrCodeSvg).toContain('viewBox="0 0 245 245"');
     expect(scalableSvg('<svg viewBox="0 0 10 10"></svg>')).toBe('<svg viewBox="0 0 10 10"></svg>');
-    expect(JSON.parse(calls.find((c) => c.url.endsWith("/factors"))!.body!)).toEqual({ factor_type: "totp", friendly_name: "Authenticator 2", issuer: "Recruiting OS" });
+    expect(JSON.parse(calls.find((c) => c.url.endsWith("/factors"))!.body!)).toEqual({ factor_type: "totp", friendly_name: "Authenticator 2", issuer: "Jobsy OS" });
     const challenge = await p.challengeFactor("eyJaal1", "f1");
     expect(challenge).toEqual({ challengeId: "c1", expiresAt: new Date(1790000000 * 1000).toISOString() });
     const verified = await p.verifyFactor("eyJaal1", { factorId: "f1", challengeId: "c1", code: "123456" });

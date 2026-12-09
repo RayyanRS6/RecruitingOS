@@ -2,7 +2,7 @@ import { type ChipTone, Icon, IconChip, type IconName } from "@ros/ui";
 import { BrandMark } from "../BrandMark";
 
 /**
- * The public welcome page (/welcome): what Recruiting OS is, for someone who is not signed in. Static and
+ * The public welcome page (/welcome): what Jobsy OS is, for someone who is not signed in. Static and
  * server-drawn, with no script of its own. Every way in leads to the sign-in page: a company signs in, gives its
  * details there and is let in once an administrator accepts it, so the page itself asks for nothing. The hero comes in
  * with a short CSS rise, 30 ms apart (motion-safe only, so nothing moves for someone who asked for less motion).
@@ -110,7 +110,7 @@ export function WelcomePage() {
               Hiring, made <span className="block text-primary">more manageable.</span>
             </h1>
             <p className="mt-6 max-w-[27rem] text-[15px] leading-[1.65] text-ink-2 motion-safe:animate-enter [animation-delay:30ms]">
-              No dedicated recruiter? No time to become one? Recruiting OS helps you define the role, make sense of applicants, and navigate every next step with AI. Spend less time sifting through resumes and more time on the right conversations.
+              No dedicated recruiter? No time to become one? Jobsy OS helps you define the role, make sense of applicants, and navigate every next step with AI. Spend less time sifting through resumes and more time on the right conversations.
             </p>
             <div className="mt-8 motion-safe:animate-enter [animation-delay:60ms]">
               <a href="/login" className="btn primary group">
@@ -180,7 +180,7 @@ export function WelcomePage() {
                 You already have <span className="sm:block">a full-time job.</span>
               </h2>
               <p className="mt-5 max-w-[26rem] text-[15px] leading-[1.65] text-white/80">
-                Hiring shouldn{"’"}t become another one. Whether it falls to the owner, a manager, or whoever has a spare hour, Recruiting OS brings AI-assisted review and step-by-step guidance to the work a recruiter would help you navigate.
+                Hiring shouldn{"’"}t become another one. Whether it falls to the owner, a manager, or whoever has a spare hour, Jobsy OS brings AI-assisted review and step-by-step guidance to the work a recruiter would help you navigate.
               </p>
               <a href="/login" className="group mt-5 inline-flex min-h-10 items-center gap-1.5 rounded-lg text-[14px] font-semibold text-[#f4a68e] focus-visible:outline-white">
                 Get help with your next hire
@@ -248,7 +248,7 @@ export function WelcomePage() {
                   </li>
                 </ul>
               </nav>
-              <p className="px-3">{"©"} Recruiting OS</p>
+              <p className="px-3">{"©"} Jobsy OS</p>
             </div>
           </div>
         </div>

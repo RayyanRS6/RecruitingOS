@@ -43,7 +43,7 @@ describe("the providers a verified identity carries", () => {
     // already linked both ways: nothing is added twice
     expect((await idp.verify(idp.mint({ email: "lin@identifiedtalent.com", provider: "google", providers: ["google", "azure"] }))).providers).toEqual(["google", "azure"]);
     // the level-2 token the second factor re-issues carries the same providers
-    const enrol = await idp.enrolTotp(token, { friendlyName: "Authenticator 1", issuer: "Recruiting OS" });
+    const enrol = await idp.enrolTotp(token, { friendlyName: "Authenticator 1", issuer: "Jobsy OS" });
     const { challengeId } = await idp.challengeFactor(token, enrol.factorId);
     const raised = await idp.verify((await idp.verifyFactor(token, { factorId: enrol.factorId, challengeId, code: totp(enrol.secret) })).accessToken);
     expect(raised.aal).toBe("aal2");

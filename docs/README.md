@@ -1,4 +1,4 @@
-# Recruiting OS documentation
+# Jobsy OS documentation
 
 What is in this folder, one line per file. How to run the app is in the [root README](../README.md), and the guide for developers and AI agents is [AGENTS.md](../AGENTS.md). The code wins over every document: when a statement matters, open the file it names.
 
