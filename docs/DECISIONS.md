@@ -5,6 +5,7 @@ The decisions and open items that hold around the product in [PRODUCT.md](PRODUC
 ## The product
 
 - (17 and 18 Nov 2026, owner.) One simple flow, as [PRODUCT.md](PRODUCT.md) describes it: "keep only the features and settings that are actually required". By the owner's own decision the product has no recruiter side and no booking of in-person interviews, calendars or offers. Nothing that was cut for this comes back without the owner's decision.
+- (10 Dec 2026, owner.) The product is called **Jobsy OS**, at https://jobsyos.com; www.jobsyos.com and the old `.vercel.app` address forward there. The old name "Recruiting OS" stays only where changing it would break something nobody sees: the key salt `recruiting-os` (`sealed.ts`, `mfa-transaction.ts`; a new salt voids every sealed value), the hosting accounts' own project names (Vercel `recruiting-os`, Supabase and Railway `recruiting-os-*`, the GitHub repository), the 1Password vault names in the database scripts, and code names (`@ros/*`, the database roles `ros_app` and `ros_worker`).
 
 ## Sign-in
 

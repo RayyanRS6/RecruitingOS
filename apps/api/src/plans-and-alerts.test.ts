@@ -221,7 +221,7 @@ describe("allowances, plans and alerts", () => {
     // what the process wires up (apps/api/src/container.ts): the clock and the job that sends
     setAlertEmails(() => container.engine.clock());
     container.engine.registerJob(ALERT_EMAIL_JOB_KIND, async (payload) => {
-      await emailCriticalAlert(container.db, { send: (m) => container.integrations.email.send(m), from: "Recruiting OS <alerts@example.test>", consoleUrl: "https://app.example.test/admin" }, { alertId: String(payload.alertId ?? "") });
+      await emailCriticalAlert(container.db, { send: (m) => container.integrations.email.send(m), from: "Jobsy OS <alerts@example.test>", consoleUrl: "https://app.example.test/admin" }, { alertId: String(payload.alertId ?? "") });
     });
     const before = mail().length;
     const quiet = await raiseAlert(container.db, { kind: "test.high", severity: "high", title: "Not critical", body: "Console only." });

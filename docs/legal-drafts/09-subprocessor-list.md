@@ -2,7 +2,7 @@
 
 # Subprocessors (customer-facing list)
 
-Identified Talent Solutions uses the following providers to deliver the Service. Each processes data only to provide its function, under written terms.
+Identified Talent Solutions uses the following providers to deliver Jobsy OS (jobsyos.com, the "Service"). Each processes data only to provide its function, under written terms.
 
 | Provider | Function | Location |
 |---|---|---|

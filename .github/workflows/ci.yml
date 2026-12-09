@@ -1,4 +1,4 @@
-# Continuous integration for Recruiting OS (founder instruction of 21 September 2026, item 7).
+# Continuous integration for Jobsy OS (founder instruction of 21 September 2026, item 7).
 # Everything runs against fakes: no live credential, account or candidate data is used or needed. Pull requests from
 # forks get the same checks with no secrets at all. Artifacts hold the Playwright report only (synthetic data).
 name: ci

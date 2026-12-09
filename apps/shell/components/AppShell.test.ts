@@ -239,7 +239,7 @@ describe("the rail", () => {
   it("draws the name large enough for its coral OS, and the company's initial on coral-peach", () => {
     const html = render(meAs("owner"));
     // 19px bold: the coral is 3.8:1 on the surface, AA only as large text (bold from 18.66px)
-    expect(html).toContain('<span class="truncate font-display text-[19px] font-bold tracking-[-0.02em] text-ink">Recruiting <span class="text-accent">OS</span></span>');
+    expect(html).toContain('<span class="truncate font-display text-[19px] font-bold tracking-[-0.02em] text-ink">Jobsy <span class="text-accent">OS</span></span>');
     expect(html).toMatch(/<span aria-hidden="true" class="[^"]*bg-peach[^"]*text-accent-ink">B<\/span>/);
   });
 

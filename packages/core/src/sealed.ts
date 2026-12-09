@@ -9,6 +9,7 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:cr
 export type SealedPayload = { exp: number };
 
 function deriveKey(secret: string, purpose: string): Buffer {
+  // "recruiting-os" is the product's old name, kept on purpose as the key's salt: a new salt would void every value already sealed.
   return Buffer.from(hkdfSync("sha256", secret, "recruiting-os", `sealed:${purpose}:v1`, 32));
 }
 

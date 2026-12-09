@@ -1,4 +1,4 @@
-# Recruiting OS
+# Jobsy OS
 
 A hiring app for small businesses. A company types a job idea and the AI writes the job and its LinkedIn and Indeed posts; candidates apply on our job page with a form and a resume; the AI reads and scores each resume, the company shortlists, and shortlisted people do an AI interview by email. A person makes every hiring decision.
 

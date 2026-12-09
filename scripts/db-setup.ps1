@@ -1,4 +1,4 @@
-# Recruiting OS: database setup on Windows, for staging or production, run by the founder in her own PowerShell window
+# Jobsy OS: database setup on Windows, for staging or production, run by the founder in her own PowerShell window
 # from the repository root. The Windows twin of scripts/staging-db-setup.sh (a Mac, staging only), step for step:
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\db-setup.ps1 -Environment production -ProjectRef <ref>
@@ -40,7 +40,7 @@ if (-not (Test-DbTools)) { exit 1 }
 try { Assert-SecretClipboard } catch { Write-Host $_.Exception.Message; exit 1 }
 $status = Get-DbCommand -Target $target -File 'db-status.ps1'
 
-Write-Host "Recruiting OS: $($target.Name) database setup ($Mode mode), Supabase project $($target.Ref). Safe to run again; every full run sets fresh passwords."
+Write-Host "Jobsy OS: $($target.Name) database setup ($Mode mode), Supabase project $($target.Ref). Safe to run again; every full run sets fresh passwords."
 if ($Mode -eq 'full') { Write-Host 'The new connection strings will go to the clipboard for 1Password, one at a time, never shown and kept out of clipboard history.' }
 Write-Host ''
 $owner = Read-OwnerUrl -Target $target

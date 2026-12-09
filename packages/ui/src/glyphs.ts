@@ -47,7 +47,7 @@ export const GLYPHS = {
   // The light and dark theme switch at the foot of the rail.
   sun: { stroke: [circle(12, 12, 4), "M12 2.5v2", "M12 19.5v2", "M2.5 12h2", "M19.5 12h2", "m5.3 5.3 1.4 1.4", "m17.3 17.3 1.4 1.4", "m5.3 18.7 1.4-1.4", "m17.3 6.7 1.4-1.4"] },
   moon: { stroke: ["M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7Z"] },
-  // Three bars rising from a common foot (the Recruiting OS mark, drawn in the logo's plum tile).
+  // Three bars rising from a common foot (the Jobsy OS mark, drawn in the logo's plum tile).
   bars: { stroke: ["M7 18v-5", "M12 18V6", "M17 18v-8"] },
   shield: { stroke: ["M12 3 5 6v5.5c0 4.3 2.9 7.9 7 9.5 4.1-1.6 7-5.2 7-9.5V6l-7-3Z"] },
   activity: { stroke: ["M3 12h4l3-7.5 4 15 3-7.5h4"] },

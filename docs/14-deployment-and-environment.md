@@ -103,7 +103,7 @@ The setup scripts pass a few values of their own to the database tools (`ROS_PRO
 | `EMAIL_REPLY_TO` | The platform's own reply mailbox, which a person reads. It answers only for a company that has no contact address of its own: it is then the contact printed on that company's job pages and where its candidates' replies land. Also the contact a person asking for access is given | `ITS_QUEUE_EMAIL` | **must** (production): a real mailbox | the same |
 | `ITS_QUEUE_EMAIL` | The platform's own mailbox: each request for access and each change of administrators | a `.localhost` address | **must** (production): a real mailbox | the same |
 | `PRIVACY_EMAIL` | The privacy mailbox shown to candidates | the address in `env.ts` | the privacy mailbox | unset: the worker does not read it |
-| `PRODUCT_NAME` | The product's name in mail to teams and staff, and in authenticator apps | `Recruiting OS` | the name | the same |
+| `PRODUCT_NAME` | The product's name in mail to teams and staff, and in authenticator apps | `Jobsy OS` | the name | the same |
 | `MESSAGE_UNDO_SECONDS` | How long a decision email waits before it leaves, so a person can take it back; 0 to 120 | `30` (tests `0`) | unset | unset |
 
 ### Files and scanning
